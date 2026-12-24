@@ -221,7 +221,7 @@ impl Renderer {
                 &dwrite,
                 ui_font,
                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                14.5,
+                15.5,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 false,
@@ -230,7 +230,7 @@ impl Renderer {
                 &dwrite,
                 ui_font,
                 DWRITE_FONT_WEIGHT_NORMAL,
-                12.5,
+                14.0,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
                 true,
@@ -239,7 +239,7 @@ impl Renderer {
                 &dwrite,
                 ui_font,
                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                12.5,
+                14.0,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 false,
@@ -248,7 +248,7 @@ impl Renderer {
                 &dwrite,
                 ui_font,
                 DWRITE_FONT_WEIGHT_NORMAL,
-                10.5,
+                11.5,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 false,
@@ -257,7 +257,7 @@ impl Renderer {
                 &dwrite,
                 ui_font,
                 DWRITE_FONT_WEIGHT_NORMAL,
-                11.0,
+                11.5,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 false,
@@ -266,7 +266,7 @@ impl Renderer {
                 &dwrite,
                 ui_font,
                 DWRITE_FONT_WEIGHT_NORMAL,
-                11.5,
+                12.0,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 false,
@@ -275,7 +275,7 @@ impl Renderer {
                 &dwrite,
                 icon_font,
                 DWRITE_FONT_WEIGHT_NORMAL,
-                12.5,
+                13.5,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 false,
@@ -284,7 +284,7 @@ impl Renderer {
                 &dwrite,
                 icon_font,
                 DWRITE_FONT_WEIGHT_NORMAL,
-                11.0,
+                11.5,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 false,
@@ -649,8 +649,8 @@ impl Renderer {
         };
 
         let (bg, border) = p.card_colors(visual_state);
-        self.fill_round_rect(card.full_rect, 6.0, bg);
-        self.stroke_round_rect(card.full_rect.inset(0.5, 0.5), 6.0, 1.0, border);
+        self.fill_round_rect(card.full_rect, 8.0, bg);
+        self.stroke_round_rect(card.full_rect.inset(0.5, 0.5), 8.0, 1.0, border);
 
         // Windows 11 left vertical accent indicator pill on selected card.
         if is_selected {

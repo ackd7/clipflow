@@ -1,6 +1,6 @@
 [package]
 name = "winv-rs"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Pure-Rust native Windows 11 Win+V clipboard history manager with persistent SQLite storage, image/file support, and direct hyperlink opening"
 license = "MIT"

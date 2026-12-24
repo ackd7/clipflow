@@ -55,17 +55,14 @@ pub const ICON_SIZE: usize = 32;
 const FALLBACK_ICON_ACCENT: (u8, u8, u8) = crate::ui::theme::DEFAULT_ACCENT_RGB;
 
 // Menu command ids (also the values returned by TrackPopupMenu).
-pub const MENU_ID_OPEN_CLIPBOARD: u32 = 1;
 pub const MENU_ID_TOGGLE_AUTOSTART: u32 = 2;
 pub const MENU_ID_OPEN_HISTORY_DIR: u32 = 3;
 pub const MENU_ID_CLEAR_UNPINNED: u32 = 4;
 pub const MENU_ID_EXIT: u32 = 5;
 
-/// What the user picked from the tray context menu.
+/// What the user picked from the settings / tray context menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrayAction {
-    /// 打开剪贴板 (Win+V)
-    OpenClipboard,
     /// 开机自动启动 — toggle the per-user Run entry.
     ToggleAutostart,
     /// 打开历史数据目录
@@ -82,7 +79,6 @@ impl TrayAction {
     /// Map a `TrackPopupMenu(TPM_RETURNCMD)` command id to a [`TrayAction`].
     pub fn from_command(command: u32) -> Self {
         match command {
-            MENU_ID_OPEN_CLIPBOARD => TrayAction::OpenClipboard,
             MENU_ID_TOGGLE_AUTOSTART => TrayAction::ToggleAutostart,
             MENU_ID_OPEN_HISTORY_DIR => TrayAction::OpenHistoryDir,
             MENU_ID_CLEAR_UNPINNED => TrayAction::ClearUnpinned,
@@ -465,18 +461,13 @@ unsafe fn append_item(
     AppendMenuW(menu, flags, id as usize, PCWSTR(wide.as_ptr())).map_err(TrayError::from)
 }
 
-/// Build the tray's right-click menu.
+/// Build the settings / tray right-click menu.
 ///
-/// Items (top to bottom): 打开剪贴板 (Win+V) / 开机自动启动 (check mark when
-/// `autostart_enabled`) / 打开历史数据目录 / 清空未置顶记录 / 退出.
-/// The caller owns the returned `HMENU` and should call `DestroyMenu` after
-/// `TrackPopupMenu` (or just call [`TrayIcon::show_menu`], which does so).
+/// Items (top to bottom): 开机自动启动 (check mark when `autostart_enabled`) /
+/// 打开历史数据目录 / 清空未置顶记录 / 退出.
 pub fn build_tray_menu(autostart_enabled: bool) -> Result<HMENU, TrayError> {
     unsafe {
         let menu = CreatePopupMenu().map_err(TrayError::from)?;
-
-        append_item(menu, MF_STRING, MENU_ID_OPEN_CLIPBOARD, "打开剪贴板 (Win+V)")?;
-        AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()).map_err(TrayError::from)?;
 
         let auto_flags = if autostart_enabled {
             MF_STRING | MF_CHECKED
@@ -551,7 +542,6 @@ mod tests {
 
     #[test]
     fn tray_actions_map_all_menu_commands() {
-        assert_eq!(action_from_command(MENU_ID_OPEN_CLIPBOARD), TrayAction::OpenClipboard);
         assert_eq!(action_from_command(MENU_ID_TOGGLE_AUTOSTART), TrayAction::ToggleAutostart);
         assert_eq!(action_from_command(MENU_ID_OPEN_HISTORY_DIR), TrayAction::OpenHistoryDir);
         assert_eq!(action_from_command(MENU_ID_CLEAR_UNPINNED), TrayAction::ClearUnpinned);
@@ -564,7 +554,6 @@ mod tests {
     #[test]
     fn menu_command_ids_are_distinct() {
         let ids = [
-            MENU_ID_OPEN_CLIPBOARD,
             MENU_ID_TOGGLE_AUTOSTART,
             MENU_ID_OPEN_HISTORY_DIR,
             MENU_ID_CLEAR_UNPINNED,

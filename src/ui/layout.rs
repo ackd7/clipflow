@@ -29,64 +29,66 @@ use crate::ui::theme::FilterKind;
 // Window chrome constants (DIP)
 // ---------------------------------------------------------------------------
 
-/// Logical width of the Win+V popup.
-pub const WINDOW_WIDTH: f32 = 364.0;
+/// Logical width of the Win+V popup (spacious Windows 11 23H2/24H2 proportion).
+pub const WINDOW_WIDTH: f32 = 384.0;
 /// Logical height of the Win+V popup.
-pub const WINDOW_HEIGHT: f32 = 460.0;
+pub const WINDOW_HEIGHT: f32 = 500.0;
 
 /// Header strip height: drag capsule + title + clear-all + settings.
-pub const HEADER_HEIGHT: f32 = 42.0;
+pub const HEADER_HEIGHT: f32 = 44.0;
 /// Height of the search bar strip.
-pub const SEARCH_BAR_HEIGHT: f32 = 34.0;
+pub const SEARCH_BAR_HEIGHT: f32 = 36.0;
 /// Height of the filter chip strip.
-pub const FILTER_BAR_HEIGHT: f32 = 28.0;
-/// First y of the scrollable content: 42 + 34 + 28 = 104 DIP.
+pub const FILTER_BAR_HEIGHT: f32 = 30.0;
+/// First y of the scrollable content: 44 + 36 + 30 = 110 DIP.
 pub const CONTENT_TOP: f32 = HEADER_HEIGHT + SEARCH_BAR_HEIGHT + FILTER_BAR_HEIGHT;
 /// Width of the left and right content gutters.
 pub const SIDE_MARGIN: f32 = 12.0;
 /// Gap between two cards.
-pub const CARD_GAP: f32 = 8.0;
+pub const CARD_GAP: f32 = 10.0;
 /// Space after the last card, so its shadow / border is never flush.
-pub const CONTENT_BOTTOM_PADDING: f32 = 8.0;
-/// Height of the card viewport (460 − 104).
+pub const CONTENT_BOTTOM_PADDING: f32 = 10.0;
+/// Height of the card viewport (500 − 110).
 pub const VIEWPORT_HEIGHT: f32 = WINDOW_HEIGHT - CONTENT_TOP;
-/// Inner card width: 364 − 2 × 12.
+/// Inner card width: 384 − 2 × 12.
 pub const CARD_WIDTH: f32 = WINDOW_WIDTH - 2.0 * SIDE_MARGIN;
 
-/// Fixed top-right icon button size.
-pub const CARD_BUTTON_SIZE: f32 = 24.0;
-/// Space between two top-right icon buttons.
+/// Fixed right-column icon button size (Windows 11 Win+V vertical column).
+pub const CARD_BUTTON_SIZE: f32 = 26.0;
+/// Space between two stacked icon buttons.
 pub const CARD_BUTTON_GAP: f32 = 4.0;
-/// Inset of the top-right action column from the card edge.
+/// Inset of the right action column from the card edge.
 pub const CARD_BUTTON_INSET: f32 = 8.0;
+/// Total right-hand width reserved for the vertical action column (Delete / Pin).
+pub const CARD_ACTION_COL_WIDTH: f32 = CARD_BUTTON_SIZE + CARD_BUTTON_INSET * 2.0;
 /// Standard horizontal inner padding for card content.
-pub const CARD_PADDING_X: f32 = 10.0;
-/// Standard top inner padding for text preview.
-pub const CARD_PADDING_TOP: f32 = 10.0;
+pub const CARD_PADDING_X: f32 = 14.0;
+/// Standard top inner padding for card content.
+pub const CARD_PADDING_TOP: f32 = 12.0;
 /// Standard bottom inner padding.
-pub const CARD_PADDING_BOTTOM: f32 = 10.0;
+pub const CARD_PADDING_BOTTOM: f32 = 12.0;
 /// Height of a footer line (source app + relative time).
-pub const FOOTER_HEIGHT: f32 = 14.0;
+pub const FOOTER_HEIGHT: f32 = 15.0;
 
-/// Text preview line height (3 lines maximum).
-pub const TEXT_LINE_HEIGHT: f32 = 17.0;
+/// Text preview line height for 14 DIP body font (2–4 lines).
+pub const TEXT_LINE_HEIGHT: f32 = 21.0;
 /// Gap between the preview block and the hyperlink pill.
-pub const TEXT_URL_GAP: f32 = 4.0;
+pub const TEXT_URL_GAP: f32 = 6.0;
 /// Height of a link / reveal pill.
-pub const PILL_HEIGHT: f32 = 22.0;
-/// Gap between a pill and the footer.
-pub const TEXT_FOOTER_GAP: f32 = 6.0;
+pub const PILL_HEIGHT: f32 = 24.0;
+/// Gap between text/pill and the footer.
+pub const TEXT_FOOTER_GAP: f32 = 8.0;
 
-/// A three-line text card without URLs is 91 DIP tall.
+/// A three-line text card without URLs is 110 DIP tall.
 pub const TEXT_CARD_HEIGHT: f32 = CARD_PADDING_TOP + 3.0 * TEXT_LINE_HEIGHT
     + TEXT_FOOTER_GAP + FOOTER_HEIGHT + CARD_PADDING_BOTTOM;
-/// A three-line text card with a URL pill is 117 DIP tall.
+/// A three-line text card with a URL pill is 140 DIP tall.
 pub const TEXT_URL_CARD_HEIGHT: f32 = TEXT_CARD_HEIGHT + TEXT_URL_GAP + PILL_HEIGHT;
 
-/// Image cards are a fixed 138 DIP tall (thumbnail, badge, footer).
-pub const IMAGE_CARD_HEIGHT: f32 = 138.0;
-/// Files cards are a fixed 98 DIP tall (file icon, name, meta, pill, footer).
-pub const FILES_CARD_HEIGHT: f32 = 98.0;
+/// Image cards are a fixed 156 DIP tall (large thumbnail, badge, footer).
+pub const IMAGE_CARD_HEIGHT: f32 = 156.0;
+/// Files cards are a fixed 112 DIP tall (file icon, name, meta, pill, footer).
+pub const FILES_CARD_HEIGHT: f32 = 112.0;
 
 /// Visible scrollbar width.
 pub const SCROLLBAR_WIDTH: f32 = 4.0;
@@ -96,18 +98,18 @@ pub const SCROLLBAR_RIGHT_INSET: f32 = 4.0;
 pub const MIN_SCROLL_THUMB_HEIGHT: f32 = 28.0;
 
 // Fixed chrome geometry derived from the constants above.
-const DRAG_HANDLE_W: f32 = 32.0;
+const DRAG_HANDLE_W: f32 = 34.0;
 const DRAG_HANDLE_H: f32 = 4.0;
-const HEADER_CONTROL_TOP: f32 = 9.0;
-const SETTINGS_SIZE: f32 = 24.0;
-const CLEAR_ALL_WIDTH: f32 = 56.0;
-const CLEAR_ALL_GAP: f32 = 4.0;
+const HEADER_CONTROL_TOP: f32 = 10.0;
+const SETTINGS_SIZE: f32 = 26.0;
+const CLEAR_ALL_WIDTH: f32 = 60.0;
+const CLEAR_ALL_GAP: f32 = 6.0;
 const SEARCH_BOX_TOP: f32 = HEADER_HEIGHT + 4.0;
-const SEARCH_BOX_HEIGHT: f32 = 26.0;
-const SEARCH_CLEAR_SIZE: f32 = 18.0;
+const SEARCH_BOX_HEIGHT: f32 = 28.0;
+const SEARCH_CLEAR_SIZE: f32 = 20.0;
 const FILTER_CHIP_GAP: f32 = 6.0;
 const FILTER_CHIP_TOP: f32 = HEADER_HEIGHT + SEARCH_BAR_HEIGHT + 3.0;
-const FILTER_CHIP_HEIGHT: f32 = 22.0;
+const FILTER_CHIP_HEIGHT: f32 = 24.0;
 
 // ---------------------------------------------------------------------------
 // RectF
@@ -216,10 +218,19 @@ impl CardInput {
     }
 
     /// Derive the layout input from a stored clipboard item.
+    ///
+    /// Estimates wrapped visual lines (accounting for both explicit line breaks
+    /// and wide CJK characters) so long single-line text expands to 3–4 lines
+    /// while short items keep a generous 2-line Windows 11 card height.
     pub fn from_item(item: &ClipboardItem) -> Self {
         match item.kind {
             ItemKind::Text => {
-                let lines = item.text_preview.lines().count().clamp(1, 3) as u8;
+                let preview = if item.text_preview.is_empty() {
+                    item.full_text.as_str()
+                } else {
+                    item.text_preview.as_str()
+                };
+                let lines = estimate_wrapped_lines(preview).clamp(2, 4) as u8;
                 Self {
                     kind: ItemKind::Text,
                     preview_lines: lines,
@@ -249,9 +260,27 @@ impl CardInput {
     }
 }
 
-/// Height of the text preview block: 1–3 lines × 17 DIP.
+/// Approximate visual lines for 14 DIP text inside ~300 DIP content width.
+fn estimate_wrapped_lines(text: &str) -> usize {
+    const COLS_PER_LINE: usize = 36;
+    let mut total = 0usize;
+    for line in text.lines() {
+        let width: usize = line
+            .chars()
+            .map(|c| if c.is_ascii() { 1 } else { 2 })
+            .sum();
+        let wrapped = width.max(1).div_ceil(COLS_PER_LINE);
+        total += wrapped;
+        if total >= 4 {
+            return 4;
+        }
+    }
+    total.max(2)
+}
+
+/// Height of the text preview block: 2–4 lines × 21 DIP.
 pub fn text_preview_height(preview_lines: u8) -> f32 {
-    preview_lines.clamp(1, 3) as f32 * TEXT_LINE_HEIGHT
+    preview_lines.clamp(2, 4) as f32 * TEXT_LINE_HEIGHT
 }
 
 /// Height of one card in DIP for the supplied input.
@@ -382,24 +411,33 @@ fn make_card(
     let w = full.w;
     let h = full.h;
 
-    // --- Top-right fixed action column, right-to-left: Delete, open, Pin.
+    // --- Right-side vertical action column (authentic Windows 11 Win+V layout):
+    // Delete at top-right, Pin at bottom-right, direct-open centered in between.
+    let action_x = full.right() - CARD_BUTTON_INSET - CARD_BUTTON_SIZE;
     let delete = RectF::new(
-        full.right() - CARD_BUTTON_INSET - CARD_BUTTON_SIZE,
+        action_x,
         top + CARD_BUTTON_INSET,
         CARD_BUTTON_SIZE,
         CARD_BUTTON_SIZE,
     );
-    let mut cursor = delete.x - CARD_BUTTON_GAP;
+    let pin = RectF::new(
+        action_x,
+        full.bottom() - CARD_BUTTON_INSET - CARD_BUTTON_SIZE,
+        CARD_BUTTON_SIZE,
+        CARD_BUTTON_SIZE,
+    );
+    let mid_y = (delete.bottom() + pin.y - CARD_BUTTON_SIZE) * 0.5;
     let mut open_url = None;
     let mut reveal_file = None;
     if input.kind == ItemKind::Files && input.file_count > 0 {
-        reveal_file = Some(RectF::new(cursor - CARD_BUTTON_SIZE, delete.y, CARD_BUTTON_SIZE, CARD_BUTTON_SIZE));
-        cursor -= CARD_BUTTON_SIZE + CARD_BUTTON_GAP;
+        reveal_file = Some(RectF::new(action_x, mid_y, CARD_BUTTON_SIZE, CARD_BUTTON_SIZE));
     } else if input.has_urls() {
-        open_url = Some(RectF::new(cursor - CARD_BUTTON_SIZE, delete.y, CARD_BUTTON_SIZE, CARD_BUTTON_SIZE));
-        cursor -= CARD_BUTTON_SIZE + CARD_BUTTON_GAP;
+        open_url = Some(RectF::new(action_x, mid_y, CARD_BUTTON_SIZE, CARD_BUTTON_SIZE));
     }
-    let pin = RectF::new(cursor - CARD_BUTTON_SIZE, delete.y, CARD_BUTTON_SIZE, CARD_BUTTON_SIZE);
+
+    // Left content column stops cleanly before the right action column (no overlap).
+    let content_x = left + CARD_PADDING_X;
+    let content_w = (w - CARD_PADDING_X - CARD_ACTION_COL_WIDTH - 4.0).max(80.0);
 
     // --- Card-kind specific geometry.
     let mut preview_rect = None;
@@ -412,46 +450,48 @@ fn make_card(
     let mut reveal_pill_rect = None;
 
     let footer_y = top + h - CARD_PADDING_BOTTOM - FOOTER_HEIGHT;
-    let footer_rect = RectF::new(left + CARD_PADDING_X, footer_y, w - 2.0 * CARD_PADDING_X, FOOTER_HEIGHT);
+    let footer_rect = RectF::new(content_x, footer_y, content_w, FOOTER_HEIGHT);
 
     match input.kind {
         ItemKind::Text => {
             let ph = text_preview_height(input.preview_lines);
             preview_rect = Some(RectF::new(
-                left + CARD_PADDING_X,
+                content_x,
                 top + CARD_PADDING_TOP,
-                w - 2.0 * CARD_PADDING_X,
+                content_w,
                 ph,
             ));
             if input.has_urls() {
                 link_pill_rect = Some(RectF::new(
-                    left + CARD_PADDING_X,
+                    content_x,
                     top + CARD_PADDING_TOP + ph + TEXT_URL_GAP,
-                    w - 2.0 * CARD_PADDING_X,
+                    content_w,
                     PILL_HEIGHT,
                 ));
             }
         }
         ItemKind::Image => {
             let thumb = RectF::new(
-                left + CARD_PADDING_X,
+                content_x,
                 top + CARD_PADDING_TOP,
-                w - 2.0 * CARD_PADDING_X,
-                92.0,
+                content_w,
+                106.0,
             );
             thumbnail_rect = Some(thumb);
             resolution_badge_rect = Some(RectF::new(
-                thumb.right() - 6.0 - 64.0,
-                thumb.bottom() - 6.0 - 18.0,
-                64.0,
-                18.0,
+                thumb.right() - 6.0 - 68.0,
+                thumb.bottom() - 6.0 - 19.0,
+                68.0,
+                19.0,
             ));
         }
         ItemKind::Files => {
-            file_icon_rect = Some(RectF::new(left + CARD_PADDING_X, top + 12.0, 32.0, 32.0));
-            file_name_rect = Some(RectF::new(left + 50.0, top + 10.0, w - 50.0 - 104.0, 18.0));
-            file_meta_rect = Some(RectF::new(left + 50.0, top + 30.0, w - 50.0 - 104.0, 14.0));
-            reveal_pill_rect = Some(RectF::new(left + 50.0, top + 47.0, 76.0, PILL_HEIGHT));
+            file_icon_rect = Some(RectF::new(content_x, top + 14.0, 36.0, 36.0));
+            let text_x = content_x + 46.0;
+            let text_w = (content_w - 46.0).max(60.0);
+            file_name_rect = Some(RectF::new(text_x, top + 12.0, text_w, 20.0));
+            file_meta_rect = Some(RectF::new(text_x, top + 34.0, text_w, 16.0));
+            reveal_pill_rect = Some(RectF::new(text_x, top + 54.0, 96.0, PILL_HEIGHT));
         }
     }
 
@@ -943,46 +983,45 @@ mod tests {
     #[test]
     fn chrome_geometry_matches_win_v_spec() {
         let layout = compute_layout(&[], &LayoutState::default());
-        assert_eq!(layout.window, RectF::new(0.0, 0.0, 364.0, 460.0));
-        assert_eq!(layout.header, RectF::new(0.0, 0.0, 364.0, 42.0));
+        assert_eq!(layout.window, RectF::new(0.0, 0.0, WINDOW_WIDTH, WINDOW_HEIGHT));
+        assert_eq!(layout.header, RectF::new(0.0, 0.0, WINDOW_WIDTH, HEADER_HEIGHT));
 
-        // Centred 32 × 4 drag capsule at the top.
-        assert_eq!(layout.drag_handle.w, 32.0);
+        // Centred drag capsule at the top.
+        assert_eq!(layout.drag_handle.w, 34.0);
         assert_eq!(layout.drag_handle.h, 4.0);
-        assert!(close(layout.drag_handle.x, 166.0));
-        assert!(close(layout.drag_handle.center().0, 182.0));
+        assert!(close(layout.drag_handle.center().0, WINDOW_WIDTH / 2.0));
 
         // Right-hand header buttons.
         assert!(layout.settings.right() <= WINDOW_WIDTH);
         assert!(layout.settings.right() == WINDOW_WIDTH - SIDE_MARGIN);
-        assert!(layout.settings.right() <= layout.window.right());
         assert!(layout.clear_all.right() < layout.settings.x);
         assert!(layout.header.contains(layout.clear_all.x, layout.clear_all.y));
         assert!(layout.header.contains(layout.settings.x, layout.settings.y));
 
-        // 34 DIP search bar + optional clear.
-        assert_eq!(layout.search_bar.y, 42.0);
-        assert_eq!(layout.search_bar.h, 34.0);
-        assert_eq!(layout.search_box.h, 26.0);
+        // Search bar + optional clear.
+        assert_eq!(layout.search_bar.y, HEADER_HEIGHT);
+        assert_eq!(layout.search_bar.h, SEARCH_BAR_HEIGHT);
+        assert_eq!(layout.search_box.h, 28.0);
         assert!(layout.search_clear.is_none());
         let with_query = compute_layout(&[], &LayoutState::new().with_query("foo"));
         let clear = with_query.search_clear.expect("query => clear button");
         assert!(with_query.search_box.contains(clear.x, clear.y));
         assert!(clear.right() <= with_query.search_box.right());
 
-        // 28 DIP chip bar: five equal chips from x=12 to x=352.
-        assert_eq!(layout.filter_bar.h, 28.0);
+        // Filter chip bar: five equal chips from x=12 to x=372.
+        assert_eq!(layout.filter_bar.h, FILTER_BAR_HEIGHT);
         assert_eq!(layout.filter_chips.len(), 5);
-        assert!(close(layout.filter_chips[0].x, 12.0));
-        assert!(close(layout.filter_chips[4].right(), 352.0));
+        assert!(close(layout.filter_chips[0].x, SIDE_MARGIN));
+        assert!(close(layout.filter_chips[4].right(), WINDOW_WIDTH - SIDE_MARGIN));
         for i in 1..5 {
             assert!(close(
                 layout.filter_chips[i].x,
                 layout.filter_chips[i - 1].right() + 6.0
             ));
         }
-        assert_eq!(layout.filter_chips[0].h, 22.0);
-        assert_eq!(layout.hit_test(12.0 + 1.0, 80.0), HitTarget::FilterChip(FilterKind::All));
+        assert_eq!(layout.filter_chips[0].h, 24.0);
+        let first_chip = layout.filter_chips[0].center();
+        assert_eq!(layout.hit_test(first_chip.0, first_chip.1), HitTarget::FilterChip(FilterKind::All));
         let image_chip = layout.filter_chips[2].center();
         assert_eq!(
             layout.hit_test(image_chip.0, image_chip.1),
@@ -990,34 +1029,39 @@ mod tests {
         );
 
         // Viewport starts right below the filter bar.
-        assert_eq!(layout.viewport.y, 104.0);
-        assert_eq!(layout.viewport.h, 356.0);
-        assert_eq!(layout.viewport.x, 12.0);
-        assert_eq!(layout.viewport.w, 340.0);
+        assert_eq!(layout.viewport.y, CONTENT_TOP);
+        assert_eq!(layout.viewport.h, VIEWPORT_HEIGHT);
+        assert_eq!(layout.viewport.x, SIDE_MARGIN);
+        assert_eq!(layout.viewport.w, CARD_WIDTH);
     }
 
     #[test]
     fn text_card_heights_preview_and_url_pill() {
-        // 3 lines → 91 DIP; 3 lines + URL → 117 DIP.
-        assert_eq!(card_height(&CardInput::text(3)), 91.0);
-        assert_eq!(card_height(&CardInput::text_with_urls(3, 1)), 117.0);
-        assert_eq!(card_height(&CardInput::text(1)), 57.0);
-        assert_eq!(card_height(&CardInput::text(2)), 74.0);
-        assert_eq!(TEXT_CARD_HEIGHT, 91.0);
-        assert_eq!(TEXT_URL_CARD_HEIGHT, 117.0);
+        // Minimum 2 lines → 89 DIP; 3 lines → 110 DIP; 4 lines → 131 DIP; 3 lines + URL → 140 DIP.
+        assert_eq!(card_height(&CardInput::text(1)), 89.0);
+        assert_eq!(card_height(&CardInput::text(2)), 89.0);
+        assert_eq!(card_height(&CardInput::text(3)), 110.0);
+        assert_eq!(card_height(&CardInput::text(4)), 131.0);
+        assert_eq!(card_height(&CardInput::text_with_urls(3, 1)), 140.0);
+        assert_eq!(TEXT_CARD_HEIGHT, 110.0);
+        assert_eq!(TEXT_URL_CARD_HEIGHT, 140.0);
 
         let cards = [CardInput::text(3), CardInput::text_with_urls(3, 3)];
         let layout = compute_layout(&cards, &LayoutState::default());
-        assert_eq!(layout.cards[0].rect, RectF::new(12.0, 104.0, 340.0, 91.0));
-        assert_eq!(layout.cards[1].rect.y, 104.0 + 91.0 + 8.0);
-        assert_eq!(layout.cards[1].rect.h, 117.0);
+        assert_eq!(layout.cards[0].rect, RectF::new(SIDE_MARGIN, CONTENT_TOP, CARD_WIDTH, 110.0));
+        assert_eq!(layout.cards[1].rect.y, CONTENT_TOP + 110.0 + CARD_GAP);
+        assert_eq!(layout.cards[1].rect.h, 140.0);
         assert_eq!(layout.cards[0].kind, ItemKind::Text);
-        assert!(layout.cards[0].preview_rect.is_some());
+        // Preview never overlaps right-side vertical action column.
+        let preview = layout.cards[0].preview_rect.unwrap();
+        assert!(preview.right() < layout.cards[0].delete_rect.x);
+        assert!(preview.right() < layout.cards[0].pin_rect.x);
+        assert!(layout.cards[0].pin_rect.y > layout.cards[0].delete_rect.y);
         assert!(layout.cards[0].link_pill_rect.is_none());
         assert!(layout.cards[0].open_url_rect.is_none());
         assert!(layout.cards[1].link_pill_rect.is_some());
         assert!(layout.cards[1].open_url_rect.is_some());
-        assert_eq!(layout.cards[1].link_pill_rect.unwrap().h, 22.0);
+        assert_eq!(layout.cards[1].link_pill_rect.unwrap().h, PILL_HEIGHT);
         assert!(layout.cards[1].footer_rect.bottom() <= layout.cards[1].rect.bottom());
     }
 
@@ -1026,7 +1070,6 @@ mod tests {
         let cards = [CardInput::image(), CardInput::files(2)];
         let layout = compute_layout(&cards, &LayoutState::default());
         let image = &layout.cards[0];
-        assert_eq!(image.rect.h, 138.0);
         assert_eq!(image.rect.h, IMAGE_CARD_HEIGHT);
         assert!(image.thumbnail_rect.is_some());
         assert!(image.resolution_badge_rect.is_some());
@@ -1035,10 +1078,10 @@ mod tests {
         let badge = image.resolution_badge_rect.unwrap();
         let thumb = image.thumbnail_rect.unwrap();
         assert!(thumb.contains(badge.x, badge.y));
+        assert!(thumb.right() < image.delete_rect.x);
         assert!(image.footer_rect.bottom() <= image.rect.bottom());
 
         let files = &layout.cards[1];
-        assert_eq!(files.rect.h, 98.0);
         assert_eq!(files.rect.h, FILES_CARD_HEIGHT);
         assert!(files.file_icon_rect.is_some());
         assert!(files.file_name_rect.is_some());
@@ -1053,7 +1096,7 @@ mod tests {
     fn clamp_scroll_and_scroll_clipping() {
         let cards: Vec<CardInput> = (0..8).map(|_| CardInput::text(3)).collect();
         let total = content_height(&cards);
-        assert_eq!(total, 8.0 * 91.0 + 7.0 * 8.0 + 8.0);
+        assert_eq!(total, 8.0 * TEXT_CARD_HEIGHT + 7.0 * CARD_GAP + CONTENT_BOTTOM_PADDING);
         assert_eq!(clamp_scroll(-10.0, total, VIEWPORT_HEIGHT), 0.0);
         assert_eq!(clamp_scroll(9999.0, total, VIEWPORT_HEIGHT), total - VIEWPORT_HEIGHT);
         assert_eq!(clamp_scroll(50.0, 100.0, 200.0), 0.0);
@@ -1095,7 +1138,7 @@ mod tests {
         let center = layout.scroll_thumb.center();
         assert_eq!(layout.hit_test(center.0, center.1), HitTarget::ScrollThumb);
         // Bottom part of the track is outside the top-anchored thumb.
-        assert_eq!(layout.hit_test(layout.scroll_track.x + 1.0, 450.0), HitTarget::ScrollTrack);
+        assert_eq!(layout.hit_test(layout.scroll_track.x + 1.0, WINDOW_HEIGHT - 10.0), HitTarget::ScrollTrack);
     }
 
     #[test]
@@ -1146,7 +1189,7 @@ mod tests {
         assert_eq!(layout.hit_test(st.0, st.1), HitTarget::Settings);
         let sc = layout.search_clear.unwrap();
         assert_eq!(layout.hit_test(sc.center().0, sc.center().1), HitTarget::SearchClear);
-        assert_eq!(layout.hit_test(20.0, 50.0), HitTarget::SearchBox);
+        assert_eq!(layout.hit_test(20.0, 54.0), HitTarget::SearchBox);
 
         // Card action column (text-with-url card index 1).
         let c1 = &layout.cards[1];
@@ -1155,15 +1198,17 @@ mod tests {
         assert_eq!(layout.hit_test(ou.center().0, ou.center().1), HitTarget::CardOpenUrl(1));
         assert_eq!(layout.hit_test(c1.delete_rect.center().0, c1.delete_rect.center().1), HitTarget::CardDelete(1));
 
-        // File card reveal action, both top-right and pill.
-        let c3 = &layout.cards[3];
+        // File card reveal action, both right column and pill (scrolled into view).
+        let scroll3 = layout.ensure_visible(3);
+        let layout3 = compute_layout(&cards, &state.with_scroll_offset(scroll3));
+        let c3 = &layout3.cards[3];
         let rf = c3.reveal_file_rect.unwrap();
-        assert_eq!(layout.hit_test(rf.center().0, rf.center().1), HitTarget::CardRevealFile(3));
+        assert_eq!(layout3.hit_test(rf.center().0, rf.center().1), HitTarget::CardRevealFile(3));
         let rp = c3.reveal_pill_rect.unwrap();
-        assert_eq!(layout.hit_test(rp.center().0, rp.center().1), HitTarget::CardRevealFile(3));
+        assert_eq!(layout3.hit_test(rp.center().0, rp.center().1), HitTarget::CardRevealFile(3));
 
         assert_eq!(layout.hit_test(-5.0, 0.0), HitTarget::None);
-        assert_eq!(layout.hit_test(10.0, 459.0), HitTarget::None);
+        assert_eq!(layout.hit_test(10.0, WINDOW_HEIGHT - 1.0), HitTarget::None);
         assert!(layout.cards[1].selected);
         assert!(!layout.cards[0].selected);
     }

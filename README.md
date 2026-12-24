@@ -49,22 +49,34 @@
 
 ## 下载与使用
 
-1. 前往 [Releases](https://github.com/ackd7/winv-rs/releases) 下载最新的 `winv-rs.exe`。
-2. 双击直接运行，程序将静默驻留在任务栏右下角托盘。
-3. 按 `Win + V`（或左键点击托盘图标）呼出剪贴板面板；右键托盘图标可勾选「开机自动启动」或打开历史数据目录。
+前往 [Releases](https://github.com/ackd7/winv-rs/releases) 按需选择以下两个版本：
 
-> 提示：如需避免系统自带剪贴板历史占用资源，可在 Windows `设置 -> 系统 -> 剪贴板` 中关闭系统自带剪贴板历史（不关闭也可正常拦截使用）。
+### 1. 安装版（推荐日常使用）
+- 下载 `winv-rs-v0.2.0-x86_64-setup.exe` 并运行安装向导（无需管理员权限，默认安装至 `%LOCALAPPDATA%\Programs\WinVRs`）。
+- 支持一键创建开始菜单 / 桌面快捷方式、勾选开机自动启动，并注册到 Windows 11「已安装的应用」可随时干净卸载。
+- 剪贴板历史保存在 `%LOCALAPPDATA%\WinVRs\history.db`（卸载程序不会误删你的历史数据）。
+
+### 2. 便携版（免安装 / U 盘随身带）
+- 下载 `winv-rs-v0.2.0-x86_64-portable.zip`，解压后直接双击 `winv-rs.exe` 即可运行。
+- 压缩包内置 `portable.flag` 标记文件（也可通过 `--portable` 启动参数启用），所有历史数据库与图片均保存在程序同目录的 `data\` 文件夹下，不写入系统 `AppData`。
+
+> 提示：程序运行后静默驻留右下角托盘，按 `Win + V` 或左键点击托盘图标即可呼出；如需避免系统自带剪贴板历史占用资源，可在 Windows `设置 -> 系统 -> 剪贴板` 中关闭系统自带剪贴板历史（不关闭也可正常拦截使用）。
 
 ---
 
-## 本地构建
+## 本地构建与打包
 
-需要 Windows 11 + Rust (`stable-x86_64-pc-windows-msvc`)：
+需要 Windows 11 + Rust (`stable-x86_64-pc-windows-msvc`)；打包安装版需本机安装 [NSIS](https://nsis.sourceforge.io/)：
 
 ```powershell
+# 运行单元测试
 cargo test -- --test-threads=1
+
+# 仅编译 Release 可执行文件
 cargo build --release
-# 输出：target\release\winv-rs.exe
+
+# 一键打包「安装版 setup.exe」与「便携版 portable.zip」至 dist/
+powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1
 ```
 
 ---
@@ -85,10 +97,14 @@ src/
 ├── win_util.rs        # Shell 直达打开、开机自启、系统主题/强调色、多屏定位
 └── ui/
     ├── theme.rs       # Windows 11 Fluent 浅/深色配色与 DPI 换算
-    ├── layout.rs      # 364x460 DIP 纯布局与命中测试引擎
+    ├── layout.rs      # 384x500 DIP 原生布局与命中测试引擎
     ├── tray.rs        # 系统托盘程序化图标与原生右键菜单
     ├── renderer.rs    # D3D11 + DirectComposition + Direct2D + DirectWrite + WIC 渲染器
     └── window.rs      # Win32 主窗口、DWM Acrylic 特效与消息循环
+installer/
+└── winv-rs.nsi        # NSIS Windows 安装版构建脚本
+scripts/
+└── package-release.ps1 # 一键打包安装版 + 便携版脚本
 ```
 
 ## License

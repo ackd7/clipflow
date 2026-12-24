@@ -385,7 +385,6 @@ impl AppState {
 
     fn handle_tray_action(&mut self, action: TrayAction) {
         match action {
-            TrayAction::OpenClipboard => self.show_popup(),
             TrayAction::ToggleAutostart => {
                 let _ = win_util::toggle_autostart();
             }

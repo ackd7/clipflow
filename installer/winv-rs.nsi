@@ -1,0 +1,103 @@
+Unicode True
+!include "MUI2.nsh"
+
+!ifndef APP_VERSION
+  !define APP_VERSION "0.2.0"
+!endif
+
+!define APP_NAME "WinV-RS"
+!define APP_EXE "winv-rs.exe"
+!define APP_PUBLISHER "ackd7"
+!define APP_URL "https://github.com/ackd7/winv-rs"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinVRs"
+!define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+
+Name "${APP_NAME} ${APP_VERSION}"
+OutFile "..\dist\winv-rs-v${APP_VERSION}-x86_64-setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\WinVRs"
+InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+
+!define MUI_ABORTWARNING
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+!define MUI_FINISHPAGE_RUN_TEXT "立即启动 ${APP_NAME}（驻留右下角托盘，按 Win+V 呼出）"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
+
+Section "WinV-RS 主程序（必需）" SecCore
+  SectionIn RO
+
+  ; Stop existing running instance before upgrading
+  nsExec::ExecToLog 'taskkill /IM ${APP_EXE} /F'
+  Sleep 300
+
+  SetOutPath "$INSTDIR"
+  File "..\target\release\${APP_EXE}"
+  File "..\LICENSE"
+  File "..\README.md"
+
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  ; Register in Windows Settings -> Installed Apps
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME} (Windows 11 剪贴板增强)"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "${APP_URL}"
+  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
+  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" 1800
+SectionEnd
+
+Section "创建开始菜单快捷方式" SecStartMenu
+  CreateDirectory "$SMPROGRAMS\${APP_NAME}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
+SectionEnd
+
+Section "创建桌面快捷方式" SecDesktop
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+SectionEnd
+
+Section "开机自动启动" SecAutostart
+  WriteRegStr HKCU "${RUN_KEY}" "WinVRs" '"$INSTDIR\${APP_EXE}"'
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "安装 WinV-RS 原生 Windows 11 剪贴板程序与卸载器。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "在开始菜单中创建 WinV-RS 与卸载快捷方式。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "在桌面创建 WinV-RS 快捷方式。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} "登录 Windows 时自动在后台启动并接管 Win+V。"
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Section "Uninstall"
+  nsExec::ExecToLog 'taskkill /IM ${APP_EXE} /F'
+  Sleep 300
+
+  Delete "$INSTDIR\${APP_EXE}"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+
+  Delete "$DESKTOP\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${APP_NAME}"
+
+  DeleteRegValue HKCU "${RUN_KEY}" "WinVRs"
+  DeleteRegKey HKCU "${UNINST_KEY}"
+SectionEnd

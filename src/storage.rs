@@ -30,7 +30,11 @@ use crate::model::{ClipListItem, ClipboardItem, ItemKind};
 use crate::url::extract_urls;
 
 /// Maximum number of characters kept in `text_preview`.
-const PREVIEW_MAX_CHARS: usize = 160;
+const PREVIEW_MAX_CHARS: usize = 240;
+/// Maximum number of lines kept in `text_preview`.
+const PREVIEW_MAX_LINES: usize = 4;
+/// Marker file next to `winv-rs.exe` that activates portable mode.
+pub const PORTABLE_MARKER_FILE: &str = "portable.flag";
 
 const ITEM_COLUMNS: &str = "id, kind, content_hash, text_preview, full_text, urls, \
      image_path, image_width, image_height, file_paths, pinned, created_at, updated_at, source_app";
@@ -124,12 +128,44 @@ pub struct Storage {
 }
 
 impl Storage {
-    /// Default data directory: `%LOCALAPPDATA%\WinVRs`.
-    pub fn default_dir() -> PathBuf {
-        match std::env::var_os("LOCALAPPDATA") {
-            Some(v) if !v.is_empty() => PathBuf::from(v).join("WinVRs"),
+    /// Resolve the data directory given executable directory, portable flag,
+    /// and `%LOCALAPPDATA%`. Extracted for deterministic unit testing.
+    pub fn resolve_data_dir(
+        exe_dir: Option<&Path>,
+        portable: bool,
+        local_app_data: Option<&Path>,
+    ) -> PathBuf {
+        if portable {
+            if let Some(dir) = exe_dir {
+                return dir.join("data");
+            }
+        }
+        match local_app_data {
+            Some(v) if !v.as_os_str().is_empty() => v.join("WinVRs"),
             _ => std::env::temp_dir().join("WinVRs"),
         }
+    }
+
+    /// True when running in portable mode (`--portable` CLI flag or a
+    /// `portable.flag` file beside `winv-rs.exe`).
+    pub fn is_portable() -> bool {
+        if std::env::args_os().any(|a| a == "--portable") {
+            return true;
+        }
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join(PORTABLE_MARKER_FILE).exists()))
+            .unwrap_or(false)
+    }
+
+    /// Default data directory: `<exe_dir>\data` in portable mode, otherwise
+    /// `%LOCALAPPDATA%\WinVRs`.
+    pub fn default_dir() -> PathBuf {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        Self::resolve_data_dir(exe_dir.as_deref(), Self::is_portable(), local.as_deref())
     }
 
     /// Open (creating if needed) the database in the default data directory.
@@ -625,34 +661,59 @@ fn remove_file_if_exists(path: &Path) -> Result<bool> {
     }
 }
 
-/// Collapse whitespace to single spaces and truncate to `PREVIEW_MAX_CHARS`
-/// characters (with an ellipsis when truncated).
+/// Keep up to `PREVIEW_MAX_LINES` non-empty lines (preserving line breaks like
+/// native Windows 11 Win+V) while collapsing redundant horizontal whitespace
+/// and truncating to `PREVIEW_MAX_CHARS` characters.
 fn make_preview(text: &str) -> String {
     let mut out = String::new();
-    let mut last_was_space = false;
-    let mut count = 0usize;
+    let mut char_count = 0usize;
+    let mut line_count = 0usize;
     let mut truncated = false;
 
-    for ch in text.chars() {
-        if ch.is_whitespace() {
-            if out.is_empty() || last_was_space {
-                continue;
-            }
-            if count >= PREVIEW_MAX_CHARS {
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if line_count >= PREVIEW_MAX_LINES {
+            truncated = true;
+            break;
+        }
+        if line_count > 0 {
+            if char_count >= PREVIEW_MAX_CHARS {
                 truncated = true;
                 break;
             }
-            last_was_space = true;
-            out.push(' ');
-            count += 1;
-        } else {
-            last_was_space = false;
-            if count >= PREVIEW_MAX_CHARS {
-                truncated = true;
-                break;
+            out.push('\n');
+            char_count += 1;
+        }
+        line_count += 1;
+
+        let mut last_was_space = false;
+        for ch in trimmed.chars() {
+            if ch.is_whitespace() {
+                if last_was_space {
+                    continue;
+                }
+                if char_count >= PREVIEW_MAX_CHARS {
+                    truncated = true;
+                    break;
+                }
+                last_was_space = true;
+                out.push(' ');
+                char_count += 1;
+            } else {
+                last_was_space = false;
+                if char_count >= PREVIEW_MAX_CHARS {
+                    truncated = true;
+                    break;
+                }
+                out.push(ch);
+                char_count += 1;
             }
-            out.push(ch);
-            count += 1;
+        }
+        if truncated {
+            break;
         }
     }
 
@@ -1171,12 +1232,26 @@ mod tests {
     fn preview_collapses_whitespace_and_truncates() {
         assert_eq!(
             make_preview("  hello   world\n\tagain  "),
-            "hello world again"
+            "hello world\nagain"
         );
         let long = "a".repeat(PREVIEW_MAX_CHARS + 50);
         let p = make_preview(&long);
         assert_eq!(p.chars().count(), PREVIEW_MAX_CHARS + 1);
         assert!(p.ends_with('…'));
+    }
+
+    #[test]
+    fn portable_mode_resolves_to_exe_data_directory() {
+        let exe_dir = Path::new("D:\\Portable\\WinVRs");
+        let local = Path::new("C:\\Users\\demo\\AppData\\Local");
+        assert_eq!(
+            Storage::resolve_data_dir(Some(exe_dir), true, Some(local)),
+            PathBuf::from("D:\\Portable\\WinVRs\\data")
+        );
+        assert_eq!(
+            Storage::resolve_data_dir(Some(exe_dir), false, Some(local)),
+            PathBuf::from("C:\\Users\\demo\\AppData\\Local\\WinVRs")
+        );
     }
 
     #[test]
