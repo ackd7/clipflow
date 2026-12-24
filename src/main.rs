@@ -1,0 +1,40 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! winv-rs — pure-Rust native Windows 11 `Win+V` clipboard history manager.
+//!
+//! Features:
+//! - Persistent SQLite (WAL) + on-disk PNG history that survives shutdown/reboot
+//! - Native Windows 11 Fluent Acrylic UI rendered with DirectComposition + Direct2D + DirectWrite
+//! - Full support for Text, Images, Files, and 1-click Hyperlink launching
+//! - Global `Win+V` interception, system tray, dark/light & Accent Color live sync
+
+use winv_rs::storage::Storage;
+use winv_rs::ui::window;
+use winv_rs::win_util::{self, SingleInstance, SingleInstanceError};
+
+fn main() {
+    // Ensure only one background instance runs; launching again wakes the popup.
+    let _instance = match SingleInstance::acquire_default() {
+        Ok(guard) => guard,
+        Err(SingleInstanceError::AlreadyRunning) => {
+            win_util::wake_existing_instance();
+            return;
+        }
+        Err(e) => {
+            eprintln!("Failed to acquire single-instance mutex: {e}");
+            return;
+        }
+    };
+
+    let storage = match Storage::open_default() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Failed to open clipboard history storage: {e}");
+            return;
+        }
+    };
+
+    if let Err(e) = window::run(storage) {
+        eprintln!("WinV-RS exited with error: {e}");
+    }
+}
