@@ -48,6 +48,8 @@ pub const DEFAULT_MUTEX_NAME: &str = "Local\\WinVRs.SingleInstance";
 const PERSONALIZE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const ACCENT_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
 const DWM_ACCENT_KEY: &str = r"Software\Microsoft\Windows\DWM";
+const EXPLORER_ADVANCED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+const CLIPBOARD_KEY: &str = r"Software\Microsoft\Clipboard";
 
 /// Window class that stage 2's hidden WinV-RS message window registers.
 pub const MAIN_WINDOW_CLASS: &str = "WinVRsMainWindow";
@@ -368,6 +370,213 @@ pub fn toggle_autostart() -> Result<bool, WinUtilError> {
     let current = is_autostart_enabled()?;
     set_autostart(!current)?;
     Ok(!current)
+}
+
+// ---------------------------------------------------------------------------
+// System built-in Win+V replacement (Explorer DisabledHotkeys + Clipboard)
+// ---------------------------------------------------------------------------
+
+fn read_registry_string(subkey: &str, value_name: &str) -> Result<Option<String>, WinUtilError> {
+    let hkey = match open_registry_key(subkey, KEY_QUERY_VALUE) {
+        Ok(hkey) => hkey,
+        Err(WinUtilError::Registry(code)) if code == ERROR_FILE_NOT_FOUND.0 => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let value_wide = wide_null(value_name);
+    let mut value_type = REG_VALUE_TYPE(0);
+    let mut byte_len: u32 = 0;
+    let code = unsafe {
+        RegQueryValueExW(
+            hkey,
+            PCWSTR(value_wide.as_ptr()),
+            None,
+            Some(&mut value_type),
+            None,
+            Some(&mut byte_len),
+        )
+    };
+    if code.0 == ERROR_FILE_NOT_FOUND.0 {
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        return Ok(None);
+    }
+    if code.0 != ERROR_SUCCESS.0 {
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        return Err(WinUtilError::Registry(code.0));
+    }
+    if value_type != REG_SZ || byte_len < 2 {
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        return Ok(Some(String::new()));
+    }
+    let mut buf = vec![0u16; (byte_len as usize).div_ceil(2)];
+    let mut size = (buf.len() * size_of::<u16>()) as u32;
+    let code2 = unsafe {
+        RegQueryValueExW(
+            hkey,
+            PCWSTR(value_wide.as_ptr()),
+            None,
+            Some(&mut value_type),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut size),
+        )
+    };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    registry_error(code2)?;
+    let end = buf.iter().position(|&u| u == 0).unwrap_or(buf.len());
+    Ok(Some(String::from_utf16_lossy(&buf[..end])))
+}
+
+fn write_registry_string(subkey: &str, value_name: &str, value: &str) -> Result<(), WinUtilError> {
+    let subkey_wide = wide_null(subkey);
+    let mut hkey = HKEY(std::ptr::null_mut());
+    let code = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey_wide.as_ptr()),
+            0,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut hkey,
+            None,
+        )
+    };
+    registry_error(code)?;
+    let value_wide = wide_null(value_name);
+    let data_wide = wide_null(value);
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            data_wide.as_ptr() as *const u8,
+            data_wide.len() * size_of::<u16>(),
+        )
+    };
+    let set_code =
+        unsafe { RegSetValueExW(hkey, PCWSTR(value_wide.as_ptr()), 0, REG_SZ, Some(bytes)) };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    registry_error(set_code)
+}
+
+fn write_registry_dword(subkey: &str, value_name: &str, value: u32) -> Result<(), WinUtilError> {
+    let subkey_wide = wide_null(subkey);
+    let mut hkey = HKEY(std::ptr::null_mut());
+    let code = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey_wide.as_ptr()),
+            0,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut hkey,
+            None,
+        )
+    };
+    registry_error(code)?;
+    let value_wide = wide_null(value_name);
+    let bytes = value.to_le_bytes();
+    let set_code =
+        unsafe { RegSetValueExW(hkey, PCWSTR(value_wide.as_ptr()), 0, REG_DWORD, Some(&bytes)) };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    registry_error(set_code)
+}
+
+fn delete_registry_value(subkey: &str, value_name: &str) -> Result<(), WinUtilError> {
+    let hkey = match open_registry_key(subkey, KEY_SET_VALUE) {
+        Ok(hkey) => hkey,
+        Err(WinUtilError::Registry(code)) if code == ERROR_FILE_NOT_FOUND.0 => return Ok(()),
+        Err(err) => return Err(err),
+    };
+    let value_wide = wide_null(value_name);
+    let code = unsafe { RegDeleteValueW(hkey, PCWSTR(value_wide.as_ptr())) };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    if code.0 == ERROR_FILE_NOT_FOUND.0 {
+        Ok(())
+    } else {
+        registry_error(code)
+    }
+}
+
+/// Add a single ASCII hotkey letter (e.g. `'V'`) to Explorer's `DisabledHotkeys`
+/// string without duplicating or disturbing other letters.
+pub fn add_disabled_hotkey_char(existing: &str, ch: char) -> String {
+    let upper = ch.to_ascii_uppercase();
+    if existing.chars().any(|c| c.to_ascii_uppercase() == upper) {
+        existing.to_string()
+    } else {
+        let mut out = existing.to_string();
+        out.push(upper);
+        out
+    }
+}
+
+/// Remove a single ASCII hotkey letter from Explorer's `DisabledHotkeys` string.
+pub fn remove_disabled_hotkey_char(existing: &str, ch: char) -> String {
+    let upper = ch.to_ascii_uppercase();
+    existing
+        .chars()
+        .filter(|c| c.to_ascii_uppercase() != upper)
+        .collect()
+}
+
+/// True when Explorer's `DisabledHotkeys` contains `'V'` (disabling Windows'
+/// built-in `Win+V` so `RegisterHotKey` can take over at the kernel level).
+pub fn is_system_win_v_disabled() -> Result<bool, WinUtilError> {
+    let val = read_registry_string(EXPLORER_ADVANCED_KEY, "DisabledHotkeys")?
+        .unwrap_or_default();
+    Ok(val.chars().any(|c| c.eq_ignore_ascii_case(&'V')))
+}
+
+/// Enable or disable OS-level suppression of Windows' built-in `Win+V`
+/// clipboard (`Explorer\Advanced\DisabledHotkeys` += `'V'` and
+/// `Clipboard\EnableClipboardHistory = 0`).
+pub fn set_system_win_v_disabled(disabled: bool) -> Result<(), WinUtilError> {
+    let current = read_registry_string(EXPLORER_ADVANCED_KEY, "DisabledHotkeys")?
+        .unwrap_or_default();
+    if disabled {
+        let updated = add_disabled_hotkey_char(&current, 'V');
+        write_registry_string(EXPLORER_ADVANCED_KEY, "DisabledHotkeys", &updated)?;
+        let _ = write_registry_dword(CLIPBOARD_KEY, "EnableClipboardHistory", 0);
+    } else {
+        let updated = remove_disabled_hotkey_char(&current, 'V');
+        if updated.is_empty() {
+            delete_registry_value(EXPLORER_ADVANCED_KEY, "DisabledHotkeys")?;
+        } else {
+            write_registry_string(EXPLORER_ADVANCED_KEY, "DisabledHotkeys", &updated)?;
+        }
+        let _ = write_registry_dword(CLIPBOARD_KEY, "EnableClipboardHistory", 1);
+    }
+    Ok(())
+}
+
+/// Restart Windows Explorer so `DisabledHotkeys` takes effect immediately
+/// without logging out.
+pub fn restart_explorer() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let _ = Command::new("taskkill")
+        .args(["/F", "/IM", "explorer.exe"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let _ = Command::new("explorer.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
 }
 
 // ---------------------------------------------------------------------------
@@ -858,5 +1067,15 @@ mod tests {
             String::from_utf16(&os[..os.len() - 1]).unwrap(),
             r"C:\用户\文档.txt"
         );
+    }
+
+    #[test]
+    fn disabled_hotkey_char_helpers_preserve_other_keys() {
+        assert_eq!(add_disabled_hotkey_char("", 'V'), "V");
+        assert_eq!(add_disabled_hotkey_char("LS", 'v'), "LSV");
+        assert_eq!(add_disabled_hotkey_char("LvS", 'V'), "LvS");
+        assert_eq!(remove_disabled_hotkey_char("LSV", 'V'), "LS");
+        assert_eq!(remove_disabled_hotkey_char("V", 'v'), "");
+        assert_eq!(remove_disabled_hotkey_char("LS", 'V'), "LS");
     }
 }

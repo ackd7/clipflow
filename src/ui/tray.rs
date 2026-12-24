@@ -56,6 +56,7 @@ const FALLBACK_ICON_ACCENT: (u8, u8, u8) = crate::ui::theme::DEFAULT_ACCENT_RGB;
 
 // Menu command ids (also the values returned by TrackPopupMenu).
 pub const MENU_ID_TOGGLE_AUTOSTART: u32 = 2;
+pub const MENU_ID_TOGGLE_REPLACE_WIN_V: u32 = 6;
 pub const MENU_ID_OPEN_HISTORY_DIR: u32 = 3;
 pub const MENU_ID_CLEAR_UNPINNED: u32 = 4;
 pub const MENU_ID_EXIT: u32 = 5;
@@ -65,6 +66,8 @@ pub const MENU_ID_EXIT: u32 = 5;
 pub enum TrayAction {
     /// 开机自动启动 — toggle the per-user Run entry.
     ToggleAutostart,
+    /// 彻底替代系统原版 Win+V — toggle Explorer DisabledHotkeys + EnableClipboardHistory.
+    ToggleReplaceSystemWinV,
     /// 打开历史数据目录
     OpenHistoryDir,
     /// 清空未置顶记录
@@ -80,6 +83,7 @@ impl TrayAction {
     pub fn from_command(command: u32) -> Self {
         match command {
             MENU_ID_TOGGLE_AUTOSTART => TrayAction::ToggleAutostart,
+            MENU_ID_TOGGLE_REPLACE_WIN_V => TrayAction::ToggleReplaceSystemWinV,
             MENU_ID_OPEN_HISTORY_DIR => TrayAction::OpenHistoryDir,
             MENU_ID_CLEAR_UNPINNED => TrayAction::ClearUnpinned,
             MENU_ID_EXIT => TrayAction::Exit,
@@ -390,16 +394,20 @@ impl TrayIcon {
     /// Pop up the right-click menu at the cursor and return the chosen action.
     /// Any Win32 failure is reported as [`TrayAction::None`] by this
     /// convenience wrapper; use [`TrayIcon::try_show_menu`] for the details.
-    pub fn show_menu(&self, autostart_enabled: bool) -> TrayAction {
-        match self.try_show_menu(autostart_enabled) {
+    pub fn show_menu(&self, autostart_enabled: bool, system_win_v_disabled: bool) -> TrayAction {
+        match self.try_show_menu(autostart_enabled, system_win_v_disabled) {
             Ok(action) => action,
             Err(_) => TrayAction::None,
         }
     }
 
     /// Fallible form of [`TrayIcon::show_menu`].
-    pub fn try_show_menu(&self, autostart_enabled: bool) -> Result<TrayAction, TrayError> {
-        let menu = build_tray_menu(autostart_enabled)?;
+    pub fn try_show_menu(
+        &self,
+        autostart_enabled: bool,
+        system_win_v_disabled: bool,
+    ) -> Result<TrayAction, TrayError> {
+        let menu = build_tray_menu(autostart_enabled, system_win_v_disabled)?;
         unsafe {
             let mut pt = POINT::default();
             if let Err(e) = GetCursorPos(&mut pt) {
@@ -462,10 +470,10 @@ unsafe fn append_item(
 }
 
 /// Build the settings / tray right-click menu.
-///
-/// Items (top to bottom): 开机自动启动 (check mark when `autostart_enabled`) /
-/// 打开历史数据目录 / 清空未置顶记录 / 退出.
-pub fn build_tray_menu(autostart_enabled: bool) -> Result<HMENU, TrayError> {
+pub fn build_tray_menu(
+    autostart_enabled: bool,
+    system_win_v_disabled: bool,
+) -> Result<HMENU, TrayError> {
     unsafe {
         let menu = CreatePopupMenu().map_err(TrayError::from)?;
 
@@ -474,7 +482,18 @@ pub fn build_tray_menu(autostart_enabled: bool) -> Result<HMENU, TrayError> {
         } else {
             MF_STRING
         };
+        let replace_flags = if system_win_v_disabled {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        };
         append_item(menu, auto_flags, MENU_ID_TOGGLE_AUTOSTART, "开机自动启动")?;
+        append_item(
+            menu,
+            replace_flags,
+            MENU_ID_TOGGLE_REPLACE_WIN_V,
+            "彻底替代系统原版 Win+V",
+        )?;
         append_item(menu, MF_STRING, MENU_ID_OPEN_HISTORY_DIR, "打开历史数据目录")?;
         append_item(menu, MF_STRING, MENU_ID_CLEAR_UNPINNED, "清空未置顶记录")?;
         AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()).map_err(TrayError::from)?;
@@ -543,6 +562,7 @@ mod tests {
     #[test]
     fn tray_actions_map_all_menu_commands() {
         assert_eq!(action_from_command(MENU_ID_TOGGLE_AUTOSTART), TrayAction::ToggleAutostart);
+        assert_eq!(action_from_command(MENU_ID_TOGGLE_REPLACE_WIN_V), TrayAction::ToggleReplaceSystemWinV);
         assert_eq!(action_from_command(MENU_ID_OPEN_HISTORY_DIR), TrayAction::OpenHistoryDir);
         assert_eq!(action_from_command(MENU_ID_CLEAR_UNPINNED), TrayAction::ClearUnpinned);
         assert_eq!(action_from_command(MENU_ID_EXIT), TrayAction::Exit);
@@ -555,6 +575,7 @@ mod tests {
     fn menu_command_ids_are_distinct() {
         let ids = [
             MENU_ID_TOGGLE_AUTOSTART,
+            MENU_ID_TOGGLE_REPLACE_WIN_V,
             MENU_ID_OPEN_HISTORY_DIR,
             MENU_ID_CLEAR_UNPINNED,
             MENU_ID_EXIT,
@@ -567,12 +588,12 @@ mod tests {
 
     #[test]
     fn tray_menu_can_be_built_and_destroyed() {
-        let menu = build_tray_menu(false).expect("CreatePopupMenu should succeed");
+        let menu = build_tray_menu(false, false).expect("CreatePopupMenu should succeed");
         assert!(!menu.is_invalid());
         unsafe {
             let _ = DestroyMenu(menu);
         }
-        let menu2 = build_tray_menu(true).expect("checked menu should build");
+        let menu2 = build_tray_menu(true, true).expect("checked menu should build");
         unsafe {
             let _ = DestroyMenu(menu2);
         }

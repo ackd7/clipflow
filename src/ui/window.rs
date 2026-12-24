@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windows::core::PCWSTR;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW,
@@ -17,28 +17,31 @@ use windows::Win32::System::DataExchange::{
     AddClipboardFormatListener, GetClipboardSequenceNumber, RemoveClipboardFormatListener,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
 use windows::Win32::UI::HiDpi::{
     GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
-    VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_P, VK_RETURN, VK_UP,
+    GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey,
+    MOD_NOREPEAT, MOD_WIN, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN,
+    VK_ESCAPE, VK_F, VK_P, VK_RETURN, VK_UP, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, IsWindow, LoadCursorW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW, SetCursor, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TrackPopupMenu, TranslateMessage, CS_HREDRAW,
-    CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, HMENU, HTCAPTION, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
-    IDC_IBEAM, MF_SEPARATOR, MF_STRING, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_HIDE,
-    SW_SHOW, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WA_INACTIVE, WM_ACTIVATE,
-    WM_CHAR, WM_CLIPBOARDUPDATE, WM_DESTROY, WM_DPICHANGED, WM_DWMCOLORIZATIONCOLORCHANGED,
-    WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCLBUTTONDOWN, WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP,
-    WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+    SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TrackPopupMenu, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, HMENU,
+    HTCAPTION, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDYES, MB_ICONINFORMATION,
+    MB_ICONQUESTION, MB_YESNO, MF_SEPARATOR, MF_STRING, MSG, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SW_HIDE, SW_SHOW, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLIPBOARDUPDATE, WM_DESTROY, WM_DPICHANGED,
+    WM_DWMCOLORIZATIONCOLORCHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCLBUTTONDOWN, WM_NULL,
+    WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW,
+    WS_CLIPCHILDREN, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::clipboard::{self, CapturedClipboard};
@@ -57,6 +60,8 @@ use crate::win_util::{
 };
 
 const MAX_LIST_ITEMS: usize = 200;
+const HOTKEY_ID_WIN_V: i32 = 1;
+const TOGGLE_DEBOUNCE_MS: u64 = 120;
 
 const CARD_CMD_PASTE: usize = 1001;
 const CARD_CMD_OPEN_URL_BASE: usize = 1100;
@@ -91,6 +96,9 @@ struct AppState {
     prev_foreground: HWND,
     in_menu: bool,
     visible: bool,
+    kernel_hotkey_registered: bool,
+    wm_taskbar_created: u32,
+    last_toggle_tick: u64,
 }
 
 impl AppState {
@@ -246,10 +254,42 @@ impl AppState {
     }
 
     fn toggle_popup(&mut self) {
+        let now = unsafe { GetTickCount64() };
+        if now.saturating_sub(self.last_toggle_tick) < TOGGLE_DEBOUNCE_MS {
+            return;
+        }
+        self.last_toggle_tick = now;
+
         if self.visible {
             self.hide_popup();
         } else {
             self.show_popup();
+        }
+    }
+
+    /// Try claiming kernel-level `Win+V` via `RegisterHotKey` (works even over
+    /// elevated/Administrator windows). Falls back to the dedicated-thread
+    /// `WH_KEYBOARD_LL` hook if Explorer still owns `Win+V`.
+    fn setup_win_v_binding(&mut self) {
+        if self.kernel_hotkey_registered {
+            return;
+        }
+        let ok = unsafe {
+            RegisterHotKey(
+                self.hwnd,
+                HOTKEY_ID_WIN_V,
+                MOD_WIN | MOD_NOREPEAT,
+                u32::from(VK_V.0),
+            )
+            .is_ok()
+        };
+        if ok {
+            self.kernel_hotkey_registered = true;
+            // Kernel hotkey claimed exclusively: remove LL hook to avoid double-fire.
+            let _ = hotkey::uninstall_hotkey_hook();
+        } else {
+            // System Explorer still owns Win+V; use our dedicated-thread LL hook.
+            let _ = hotkey::install_hotkey_hook(self.hwnd);
         }
     }
 
@@ -388,6 +428,46 @@ impl AppState {
             TrayAction::ToggleAutostart => {
                 let _ = win_util::toggle_autostart();
             }
+            TrayAction::ToggleReplaceSystemWinV => {
+                let currently_disabled = win_util::is_system_win_v_disabled().unwrap_or(false);
+                let target_disabled = !currently_disabled;
+                if win_util::set_system_win_v_disabled(target_disabled).is_ok() {
+                    self.in_menu = true;
+                    let (msg, icon) = if target_disabled {
+                        (
+                            "已设置彻底禁用系统原版 Win+V 剪贴板。\n\n是否立即重启 Windows 资源管理器（任务栏会闪烁约 1 秒）使其立即生效？\n选择「否」则在下次重启/重新登录电脑后生效。",
+                            MB_YESNO | MB_ICONQUESTION,
+                        )
+                    } else {
+                        (
+                            "已恢复系统原版 Win+V 剪贴板设置。\n\n是否立即重启 Windows 资源管理器使其立即生效？",
+                            MB_YESNO | MB_ICONINFORMATION,
+                        )
+                    };
+                    let msg_w = wide_null(msg);
+                    let title_w = wide_null("WinV-RS");
+                    let answer = unsafe {
+                        MessageBoxW(
+                            self.hwnd,
+                            PCWSTR(msg_w.as_ptr()),
+                            PCWSTR(title_w.as_ptr()),
+                            icon,
+                        )
+                    };
+                    self.in_menu = false;
+                    if !target_disabled && self.kernel_hotkey_registered {
+                        unsafe {
+                            let _ = UnregisterHotKey(self.hwnd, HOTKEY_ID_WIN_V);
+                        }
+                        self.kernel_hotkey_registered = false;
+                        let _ = hotkey::install_hotkey_hook(self.hwnd);
+                    }
+                    if answer == IDYES {
+                        self.hide_popup();
+                        win_util::restart_explorer();
+                    }
+                }
+            }
             TrayAction::OpenHistoryDir => {
                 let _ = win_util::open_path(self.storage.dir());
             }
@@ -401,9 +481,10 @@ impl AppState {
 
     fn show_settings_menu(&mut self) {
         let autostart = win_util::is_autostart_enabled().unwrap_or(false);
+        let replaced = win_util::is_system_win_v_disabled().unwrap_or(false);
         self.in_menu = true;
         let action = if let Some(tray) = self.tray.as_ref() {
-            tray.show_menu(autostart)
+            tray.show_menu(autostart, replaced)
         } else {
             TrayAction::None
         };
@@ -574,9 +655,9 @@ fn run_inner(storage: Storage) -> Result<(), String> {
         apply_dwm_style(hwnd, theme.is_dark);
 
         let tray = TrayIcon::with_accent(hwnd, theme.accent_rgb).ok();
+        let wm_taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
 
         let _ = AddClipboardFormatListener(hwnd);
-        let _ = hotkey::install_hotkey_hook(hwnd);
 
         let palette = Palette::from_theme(&theme);
         let mut app = AppState {
@@ -601,7 +682,11 @@ fn run_inner(storage: Storage) -> Result<(), String> {
             prev_foreground: HWND::default(),
             in_menu: false,
             visible: false,
+            kernel_hotkey_registered: false,
+            wm_taskbar_created,
+            last_toggle_tick: 0,
         };
+        app.setup_win_v_binding();
         app.reload_items();
 
         let boxed = Box::new(RefCell::new(app));
@@ -615,7 +700,8 @@ fn run_inner(storage: Storage) -> Result<(), String> {
             DispatchMessageW(&msg);
         }
 
-        // Cleanup hook, clipboard listener, and flush WAL to disk.
+        // Cleanup hotkeys, clipboard listener, and flush WAL to disk.
+        let _ = UnregisterHotKey(hwnd, HOTKEY_ID_WIN_V);
         let _ = hotkey::uninstall_hotkey_hook();
         let _ = RemoveClipboardFormatListener(hwnd);
 
@@ -715,6 +801,15 @@ unsafe extern "system" fn wnd_proc(
         WM_CLIPBOARDUPDATE => {
             if let Ok(mut st) = state_cell.try_borrow_mut() {
                 st.handle_clipboard_update();
+            }
+            return LRESULT(0);
+        }
+
+        WM_HOTKEY => {
+            if wparam.0 == HOTKEY_ID_WIN_V as usize {
+                if let Ok(mut st) = state_cell.try_borrow_mut() {
+                    st.toggle_popup();
+                }
             }
             return LRESULT(0);
         }
@@ -1024,7 +1119,19 @@ unsafe extern "system" fn wnd_proc(
             return LRESULT(0);
         }
 
-        _ => {}
+        _ => {
+            // Re-register tray icon & attempt kernel-level RegisterHotKey after Explorer restarts.
+            if let Ok(mut st) = state_cell.try_borrow_mut() {
+                if st.wm_taskbar_created != 0 && msg == st.wm_taskbar_created {
+                    if let Some(mut old) = st.tray.take() {
+                        old.destroy();
+                    }
+                    st.tray = TrayIcon::with_accent(hwnd, st.theme.accent_rgb).ok();
+                    st.setup_win_v_binding();
+                    return LRESULT(0);
+                }
+            }
+        }
     }
 
     DefWindowProcW(hwnd, msg, wparam, lparam)

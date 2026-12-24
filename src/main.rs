@@ -13,6 +13,17 @@ use winv_rs::ui::window;
 use winv_rs::win_util::{self, SingleInstance, SingleInstanceError};
 
 fn main() {
+    // Installer / CLI maintenance flags (fast exit, no GUI).
+    for arg in std::env::args().skip(1) {
+        if arg == "--enable-replace-winv" {
+            let _ = win_util::set_system_win_v_disabled(true);
+            return;
+        } else if arg == "--disable-replace-winv" {
+            let _ = win_util::set_system_win_v_disabled(false);
+            return;
+        }
+    }
+
     // Ensure only one background instance runs; launching again wakes the popup.
     let _instance = match SingleInstance::acquire_default() {
         Ok(guard) => guard,

@@ -2,7 +2,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.2.0"
+  !define APP_VERSION "0.2.1"
 !endif
 
 !define APP_NAME "WinV-RS"
@@ -76,16 +76,24 @@ Section "开机自动启动" SecAutostart
   WriteRegStr HKCU "${RUN_KEY}" "WinVRs" '"$INSTDIR\${APP_EXE}"'
 SectionEnd
 
+Section "彻底替代系统原版 Win+V（推荐）" SecReplaceWinV
+  nsExec::ExecToLog '"$INSTDIR\${APP_EXE}" --enable-replace-winv'
+SectionEnd
+
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "安装 WinV-RS 原生 Windows 11 剪贴板程序与卸载器。"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "在开始菜单中创建 WinV-RS 与卸载快捷方式。"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "在桌面创建 WinV-RS 快捷方式。"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} "登录 Windows 时自动在后台启动并接管 Win+V。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecReplaceWinV} "禁用 Windows 自带 Win+V 剪贴板热键，让 WinV-RS 在管理员窗口下也能 100% 稳定接管。"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
   nsExec::ExecToLog 'taskkill /IM ${APP_EXE} /F'
   Sleep 300
+
+  ; Restore system Win+V cleanly before deleting the executable
+  nsExec::ExecToLog '"$INSTDIR\${APP_EXE}" --disable-replace-winv'
 
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\LICENSE"

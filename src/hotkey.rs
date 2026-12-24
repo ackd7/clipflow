@@ -1,38 +1,61 @@
-//! Global low-level keyboard hook for the Win+V chord.
+//! Global `Win+V` interception engine.
 //!
-//! The hook swallows the physical Win+V key-down (and its matching key-up)
-//! and posts [`WM_APP_TOGGLE_POPUP`] to the application's popup window. A
-//! synthetic unused "mask" key tells the shell that another key was pressed
-//! while Win was held, preventing the Start menu from opening when Win is
-//! released.
+//! Runs `WH_KEYBOARD_LL` on its **own dedicated OS thread** so heavy UI work
+//! (Direct3D/Direct2D initialization, WIC thumbnail decode, PNG encoding, or
+//! clipboard retries) can never stall the hook past Windows' `LowLevelHooksTimeout`
+//! (~300 ms) and cause Windows to silently detach the hook.
+//!
+//! Modifier state (`LWin` / `RWin` / `Ctrl` / `Alt` / `Shift`) is tracked
+//! directly from the hook's own event stream (avoiding `GetAsyncKeyState` race
+//! conditions on fast `Win+V` presses), and auto-repeat `WM_KEYDOWN` events are
+//! swallowed cleanly so holding `Win+V` never double-toggles the popup.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::thread::{self, JoinHandle};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-    KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU,
-    VK_RWIN, VK_SHIFT, VK_V,
+    KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL,
+    VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+    VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, PostMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT,
-    WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetMessageW, PostMessageW, PostThreadMessageW,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG,
+    WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 /// Message posted to the popup window when Win+V is pressed.
 pub const WM_APP_TOGGLE_POPUP: u32 = WM_APP + 1;
 
-/// Unassigned virtual key used only to suppress the shell's Win-key release
-/// behaviour after we consume the chord.
+/// Unassigned virtual key injected asynchronously to prevent the Start menu
+/// from opening when the Win key is released after consuming `Win+V`.
 const MASK_VK: u16 = 0xE8;
 const LLKHF_INJECTED_FLAG: u32 = 0x10;
+const WM_HOOK_SEND_MASK: u32 = WM_APP + 50;
 
 static TARGET_HWND: AtomicIsize = AtomicIsize::new(0);
 static HOOK_HANDLE: AtomicIsize = AtomicIsize::new(0);
+static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 static HOTKEY_PAUSED: AtomicBool = AtomicBool::new(false);
 static SWALLOWED_V_KEY_UP: AtomicBool = AtomicBool::new(false);
+
+// Direct modifier tracking updated synchronously inside the hook callback so
+// rapid Win+V chords never race against `GetAsyncKeyState`.
+static LWIN_DOWN: AtomicBool = AtomicBool::new(false);
+static RWIN_DOWN: AtomicBool = AtomicBool::new(false);
+static LAST_WIN_DOWN_TICK: AtomicU64 = AtomicU64::new(0);
+const FAST_CHORD_GRACE_MS: u64 = 180;
+
+static HOOK_THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 /// Temporarily pause chord interception while synthetic input is being sent.
 /// Nested guards restore the previous pause state when dropped.
@@ -75,7 +98,6 @@ pub fn pause_hotkey_hook() -> HotkeyPauseGuard {
 }
 
 fn async_key_down(vk: u16) -> bool {
-    // High bit set means the key is currently down.
     (unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000) != 0
 }
 
@@ -84,15 +106,35 @@ fn any_other_modifier_down() -> bool {
         VK_CONTROL,
         VK_MENU,
         VK_SHIFT,
-        VIRTUAL_KEY(0xA2), // VK_LCONTROL
-        VIRTUAL_KEY(0xA3), // VK_RCONTROL
-        VIRTUAL_KEY(0xA0), // VK_LSHIFT
-        VIRTUAL_KEY(0xA1), // VK_RSHIFT
-        VIRTUAL_KEY(0xA4), // VK_LMENU
-        VIRTUAL_KEY(0xA5), // VK_RMENU
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_LMENU,
+        VK_RMENU,
     ]
     .into_iter()
     .any(|vk| async_key_down(vk.0))
+}
+
+fn win_is_down() -> bool {
+    if async_key_down(VK_LWIN.0) || async_key_down(VK_RWIN.0) {
+        return true;
+    }
+    let tracked = LWIN_DOWN.load(Ordering::SeqCst) || RWIN_DOWN.load(Ordering::SeqCst);
+    if tracked {
+        let now = unsafe { GetTickCount64() };
+        let last = LAST_WIN_DOWN_TICK.load(Ordering::SeqCst);
+        if now.saturating_sub(last) <= FAST_CHORD_GRACE_MS {
+            // Within the rapid-chord grace window: trust hook-tracked state even
+            // if GetAsyncKeyState hasn't caught up yet.
+            return true;
+        }
+        // Stale tracked state from a missed Win key-up (e.g. Win+L lock screen or UAC).
+        LWIN_DOWN.store(false, Ordering::SeqCst);
+        RWIN_DOWN.store(false, Ordering::SeqCst);
+    }
+    false
 }
 
 /// Pure chord classification, kept separate so it can be unit tested without
@@ -133,23 +175,52 @@ fn send_mask_key() {
 }
 
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && !HOTKEY_PAUSED.load(Ordering::SeqCst) && lparam.0 != 0 {
+    if code >= 0 && lparam.0 != 0 {
         let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
         let message = wparam.0 as u32;
         let vk_code = kb.vkCode;
         let injected = (kb.flags.0 & LLKHF_INJECTED_FLAG) != 0;
+        let is_down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+        let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
 
-        if vk_code == u32::from(VK_V.0) && !injected {
-            let is_down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-            let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
+        // Always keep Win modifier tracking accurate even when paused.
+        if !injected {
+            if vk_code == u32::from(VK_LWIN.0) {
+                if is_down {
+                    LWIN_DOWN.store(true, Ordering::SeqCst);
+                    LAST_WIN_DOWN_TICK.store(GetTickCount64(), Ordering::SeqCst);
+                } else if is_up {
+                    LWIN_DOWN.store(false, Ordering::SeqCst);
+                }
+            } else if vk_code == u32::from(VK_RWIN.0) {
+                if is_down {
+                    RWIN_DOWN.store(true, Ordering::SeqCst);
+                    LAST_WIN_DOWN_TICK.store(GetTickCount64(), Ordering::SeqCst);
+                } else if is_up {
+                    RWIN_DOWN.store(false, Ordering::SeqCst);
+                }
+            }
+        }
 
+        if !HOTKEY_PAUSED.load(Ordering::SeqCst) && vk_code == u32::from(VK_V.0) && !injected {
             if is_down {
-                let win_down = async_key_down(VK_LWIN.0) || async_key_down(VK_RWIN.0);
+                // Swallow auto-repeat V keydowns without double-toggling.
+                if SWALLOWED_V_KEY_UP.load(Ordering::SeqCst) {
+                    return LRESULT(1);
+                }
+
+                let win_down = win_is_down();
+
                 if is_plain_win_v(vk_code, message, win_down, any_other_modifier_down()) {
                     SWALLOWED_V_KEY_UP.store(true, Ordering::SeqCst);
-                    // Must run before returning, while Win is still logically
-                    // held, so the shell never sees a bare Win release.
-                    send_mask_key();
+
+                    // Post mask-key injection to our own hook thread so this callback
+                    // returns immediately (<0.05 ms) without calling SendInput inline.
+                    let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
+                    if tid != 0 {
+                        let _ = PostThreadMessageW(tid, WM_HOOK_SEND_MASK, WPARAM(0), LPARAM(0));
+                    }
+
                     let raw_target = TARGET_HWND.load(Ordering::SeqCst);
                     if raw_target != 0 {
                         let target = HWND(raw_target as *mut c_void);
@@ -158,7 +229,6 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
                     return LRESULT(1);
                 }
             } else if is_up && SWALLOWED_V_KEY_UP.swap(false, Ordering::SeqCst) {
-                // Swallow the matching release even if Win was released first.
                 return LRESULT(1);
             }
         }
@@ -168,56 +238,121 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
     CallNextHookEx(hook, code, wparam, lparam)
 }
 
-/// Install the process-wide WH_KEYBOARD_LL hook. The calling thread must pump
-/// messages for the hook callback to run. Installing again replaces the old
-/// hook and target.
+/// Install the process-wide `WH_KEYBOARD_LL` hook on a dedicated high-priority
+/// message-loop thread so UI activity can never cause Windows to drop the hook.
 pub fn install_hotkey_hook(target_hwnd: HWND) -> Result<(), String> {
     if target_hwnd.0.is_null() {
         return Err("install_hotkey_hook requires a non-null target HWND".into());
     }
 
-    let previous = HOOK_HANDLE.swap(0, Ordering::SeqCst);
-    if previous != 0 {
-        unsafe {
-            let _ = UnhookWindowsHookEx(HHOOK(previous as *mut c_void));
-        }
-    }
+    // Stop any existing hook thread cleanly before installing a new one.
+    let _ = uninstall_hotkey_hook();
 
     TARGET_HWND.store(target_hwnd.0 as isize, Ordering::SeqCst);
     SWALLOWED_V_KEY_UP.store(false, Ordering::SeqCst);
+    LWIN_DOWN.store(async_key_down(VK_LWIN.0), Ordering::SeqCst);
+    RWIN_DOWN.store(async_key_down(VK_RWIN.0), Ordering::SeqCst);
 
-    let module =
-        unsafe { GetModuleHandleW(None) }.map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
-    match unsafe {
-        SetWindowsHookExW(
-            WH_KEYBOARD_LL,
-            Some(keyboard_hook_proc),
-            HINSTANCE(module.0),
-            0,
-        )
-    } {
-        Ok(hook) => {
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
+
+    let handle = thread::Builder::new()
+        .name("winv-hotkey".to_string())
+        .spawn(move || unsafe {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+            let tid = GetCurrentThreadId();
+            HOOK_THREAD_ID.store(tid, Ordering::SeqCst);
+
+            let module = match GetModuleHandleW(None) {
+                Ok(m) => m,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("GetModuleHandleW failed: {e}")));
+                    HOOK_THREAD_ID.store(0, Ordering::SeqCst);
+                    return;
+                }
+            };
+
+            let hook = match SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(keyboard_hook_proc),
+                HINSTANCE(module.0),
+                0,
+            ) {
+                Ok(h) => h,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("SetWindowsHookExW(WH_KEYBOARD_LL) failed: {e}")));
+                    HOOK_THREAD_ID.store(0, Ordering::SeqCst);
+                    return;
+                }
+            };
+
             HOOK_HANDLE.store(hook.0 as isize, Ordering::SeqCst);
+            let _ = tx.send(Ok(()));
+
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_HOOK_SEND_MASK {
+                    send_mask_key();
+                    continue;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+
+            let raw = HOOK_HANDLE.swap(0, Ordering::SeqCst);
+            if raw != 0 {
+                let _ = UnhookWindowsHookEx(HHOOK(raw as *mut c_void));
+            }
+            HOOK_THREAD_ID.store(0, Ordering::SeqCst);
+        })
+        .map_err(|e| format!("failed to spawn winv-hotkey thread: {e}"))?;
+
+    match rx.recv() {
+        Ok(Ok(())) => {
+            if let Ok(mut guard) = HOOK_THREAD.lock() {
+                *guard = Some(handle);
+            }
             Ok(())
         }
-        Err(e) => {
+        Ok(Err(e)) => {
             TARGET_HWND.store(0, Ordering::SeqCst);
-            Err(format!("SetWindowsHookExW(WH_KEYBOARD_LL) failed: {e}"))
+            let _ = handle.join();
+            Err(e)
+        }
+        Err(_) => {
+            TARGET_HWND.store(0, Ordering::SeqCst);
+            let _ = handle.join();
+            Err("winv-hotkey thread exited unexpectedly before installing hook".into())
         }
     }
 }
 
-/// Remove the hook and clear the target. Safe to call when no hook is
-/// installed; should normally be called on the installing/UI thread.
+/// Remove the hook and stop its dedicated thread. Safe to call when no hook is
+/// installed.
 pub fn uninstall_hotkey_hook() -> Result<(), String> {
-    let raw = HOOK_HANDLE.swap(0, Ordering::SeqCst);
     TARGET_HWND.store(0, Ordering::SeqCst);
     SWALLOWED_V_KEY_UP.store(false, Ordering::SeqCst);
-    if raw == 0 {
-        return Ok(());
+    LWIN_DOWN.store(false, Ordering::SeqCst);
+    RWIN_DOWN.store(false, Ordering::SeqCst);
+
+    let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
+    if tid != 0 {
+        unsafe {
+            let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
     }
-    unsafe { UnhookWindowsHookEx(HHOOK(raw as *mut c_void)) }
-        .map_err(|e| format!("UnhookWindowsHookEx failed: {e}"))
+
+    if let Ok(mut guard) = HOOK_THREAD.lock() {
+        if let Some(handle) = guard.take() {
+            let _ = handle.join();
+        }
+    }
+
+    let raw = HOOK_HANDLE.swap(0, Ordering::SeqCst);
+    if raw != 0 {
+        unsafe { UnhookWindowsHookEx(HHOOK(raw as *mut c_void)) }
+            .map_err(|e| format!("UnhookWindowsHookEx failed: {e}"))?;
+    }
+    Ok(())
 }
 
 /// Current target HWND, or null when no hook is installed.
