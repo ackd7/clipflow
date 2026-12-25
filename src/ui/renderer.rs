@@ -55,7 +55,7 @@ use crate::model::{ClipboardItem, ItemKind};
 use crate::ui::layout::{
     format_relative_time, CardLayout, HitTarget, LayoutState, RectF,
 };
-use crate::ui::theme::{CardVisualState, FilterKind, Palette, Rgba};
+use crate::ui::theme::{CardVisualState, FilterKind, Palette, Rgba, TimeFilter};
 use crate::win_util::wide_os_null;
 
 const MAX_CACHED_THUMBS: usize = 24;
@@ -84,6 +84,7 @@ pub struct RenderState<'a> {
     pub hovered: HitTarget,
     pub pressed: HitTarget,
     pub active_filter: FilterKind,
+    pub time_filter: TimeFilter,
     pub query: &'a str,
     pub search_focused: bool,
     pub now_ts: i64,
@@ -408,6 +409,7 @@ impl Renderer {
             self.draw_header(state);
             self.draw_search_bar(state);
             self.draw_filter_chips(state);
+            self.draw_time_chips(state);
 
             // Divider line under chrome.
             self.fill_rect(
@@ -584,6 +586,24 @@ impl Renderer {
         }
     }
 
+    fn draw_time_chips(&self, state: &RenderState) {
+        let p = state.palette;
+        let layout = state.layout;
+
+        for (idx, tf) in TimeFilter::ALL.iter().copied().enumerate() {
+            let rect = layout.time_chips[idx];
+            let active = state.time_filter == tf;
+            let hovered = state.hovered == HitTarget::TimeChip(tf);
+            let (bg, fg) = p.filter_chip_colors(active, hovered);
+
+            self.fill_round_rect(rect, 10.0, bg);
+            if !active {
+                self.stroke_round_rect(rect.inset(0.5, 0.5), 10.0, 1.0, p.card_border);
+            }
+            self.draw_text(tf.label(), &self.fmt_small_center, rect, fg);
+        }
+    }
+
     fn draw_empty_state(&self, state: &RenderState) {
         let p = state.palette;
         let vp = state.layout.viewport;
@@ -592,13 +612,18 @@ impl Renderer {
         let icon_r = RectF::new(vp.x, center_y - 34.0, vp.w, 30.0);
         self.draw_text(ICON_CLIPBOARD, &self.fmt_icon_lg, icon_r, p.text_weak);
 
-        let title = if state.query.is_empty() && state.active_filter == FilterKind::All {
+        let is_unfiltered = state.query.is_empty()
+            && state.active_filter == FilterKind::All
+            && state.time_filter == TimeFilter::All;
+        let title = if is_unfiltered {
             "剪贴板历史为空"
         } else {
             "没有匹配的剪贴板记录"
         };
-        let sub = if state.query.is_empty() && state.active_filter == FilterKind::All {
-            "复制文本、图片、文件或链接后将自动持久保存"
+        let sub = if is_unfiltered {
+            "复制文本、图片、文件或链接后将自动保留 7 天"
+        } else if state.time_filter != TimeFilter::All {
+            "当前时间范围内暂无记录，可切换上方时间筛选"
         } else {
             "试试切换筛选或清空搜索关键词"
         };

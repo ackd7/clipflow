@@ -23,7 +23,7 @@
 //! link text card, `CardRevealFile` for a file card) and Delete.
 
 use crate::model::{ClipboardItem, ItemKind};
-use crate::ui::theme::FilterKind;
+use crate::ui::theme::{FilterKind, TimeFilter};
 
 // ---------------------------------------------------------------------------
 // Window chrome constants (DIP)
@@ -31,17 +31,20 @@ use crate::ui::theme::FilterKind;
 
 /// Logical width of the Win+V popup (spacious Windows 11 23H2/24H2 proportion).
 pub const WINDOW_WIDTH: f32 = 384.0;
-/// Logical height of the Win+V popup.
-pub const WINDOW_HEIGHT: f32 = 500.0;
+/// Logical height of the Win+V popup (includes type + time filter bars).
+pub const WINDOW_HEIGHT: f32 = 528.0;
 
 /// Header strip height: drag capsule + title + clear-all + settings.
 pub const HEADER_HEIGHT: f32 = 44.0;
 /// Height of the search bar strip.
 pub const SEARCH_BAR_HEIGHT: f32 = 36.0;
-/// Height of the filter chip strip.
+/// Height of the content-type filter chip strip.
 pub const FILTER_BAR_HEIGHT: f32 = 30.0;
-/// First y of the scrollable content: 44 + 36 + 30 = 110 DIP.
-pub const CONTENT_TOP: f32 = HEADER_HEIGHT + SEARCH_BAR_HEIGHT + FILTER_BAR_HEIGHT;
+/// Height of the time-range filter chip strip.
+pub const TIME_BAR_HEIGHT: f32 = 28.0;
+/// First y of the scrollable content: 44 + 36 + 30 + 28 = 138 DIP.
+pub const CONTENT_TOP: f32 =
+    HEADER_HEIGHT + SEARCH_BAR_HEIGHT + FILTER_BAR_HEIGHT + TIME_BAR_HEIGHT;
 /// Width of the left and right content gutters.
 pub const SIDE_MARGIN: f32 = 12.0;
 /// Gap between two cards.
@@ -110,6 +113,9 @@ const SEARCH_CLEAR_SIZE: f32 = 20.0;
 const FILTER_CHIP_GAP: f32 = 6.0;
 const FILTER_CHIP_TOP: f32 = HEADER_HEIGHT + SEARCH_BAR_HEIGHT + 3.0;
 const FILTER_CHIP_HEIGHT: f32 = 24.0;
+const TIME_CHIP_GAP: f32 = 5.0;
+const TIME_CHIP_TOP: f32 = HEADER_HEIGHT + SEARCH_BAR_HEIGHT + FILTER_BAR_HEIGHT + 2.0;
+const TIME_CHIP_HEIGHT: f32 = 22.0;
 
 // ---------------------------------------------------------------------------
 // RectF
@@ -573,8 +579,10 @@ pub enum HitTarget {
     SearchBox,
     /// X clear button inside the search field (only when `query` is non-empty).
     SearchClear,
-    /// One of the five filter chips.
+    /// One of the five content-type filter chips.
     FilterChip(FilterKind),
+    /// One of the six time-range filter chips.
+    TimeChip(TimeFilter),
     /// The body of a card (clicking it selects/pastes it).
     CardBody(usize),
     /// The Pin action button of a card.
@@ -628,6 +636,9 @@ pub struct LayoutState {
     pub filter_bar: RectF,
     /// Five chip rectangles in [`FilterKind::ALL`] order.
     pub filter_chips: [RectF; 5],
+    pub time_bar: RectF,
+    /// Six time-range chip rectangles in [`TimeFilter::ALL`] order.
+    pub time_chips: [RectF; 6],
 
     // --- Card viewport -------------------------------------------------
     pub viewport: RectF,
@@ -658,6 +669,8 @@ impl Default for LayoutState {
             search_clear: None,
             filter_bar: RectF::default(),
             filter_chips: [RectF::default(); 5],
+            time_bar: RectF::default(),
+            time_chips: [RectF::default(); 6],
             viewport: RectF::default(),
             cards: Vec::new(),
             scroll_track: RectF::default(),
@@ -754,6 +767,11 @@ impl LayoutState {
         for (i, chip) in self.filter_chips.iter().enumerate() {
             if chip.contains(x, y) {
                 return HitTarget::FilterChip(FilterKind::ALL[i]);
+            }
+        }
+        for (i, chip) in self.time_chips.iter().enumerate() {
+            if chip.contains(x, y) {
+                return HitTarget::TimeChip(TimeFilter::ALL[i]);
             }
         }
         if self.header.contains(x, y) {
@@ -883,6 +901,22 @@ pub fn compute_layout(cards: &[CardInput], state: &LayoutState) -> LayoutState {
         )
     });
 
+    let time_bar = RectF::new(
+        SIDE_MARGIN,
+        HEADER_HEIGHT + SEARCH_BAR_HEIGHT + FILTER_BAR_HEIGHT,
+        CARD_WIDTH,
+        TIME_BAR_HEIGHT,
+    );
+    let time_chip_w = (CARD_WIDTH - TIME_CHIP_GAP * 5.0) / 6.0;
+    let time_chips: [RectF; 6] = std::array::from_fn(|i| {
+        RectF::new(
+            SIDE_MARGIN + i as f32 * (time_chip_w + TIME_CHIP_GAP),
+            TIME_CHIP_TOP,
+            time_chip_w,
+            TIME_CHIP_HEIGHT,
+        )
+    });
+
     let viewport = RectF::new(SIDE_MARGIN, CONTENT_TOP, CARD_WIDTH, VIEWPORT_HEIGHT);
 
     let total = content_height(cards);
@@ -939,6 +973,8 @@ pub fn compute_layout(cards: &[CardInput], state: &LayoutState) -> LayoutState {
     out.search_clear = search_clear;
     out.filter_bar = filter_bar;
     out.filter_chips = filter_chips;
+    out.time_bar = time_bar;
+    out.time_chips = time_chips;
     out.viewport = viewport;
     out.cards = laid_cards;
     out.scroll_track = scroll_track;
@@ -1064,6 +1100,17 @@ mod tests {
         assert_eq!(
             layout.hit_test(image_chip.0, image_chip.1),
             HitTarget::FilterChip(FilterKind::Image)
+        );
+
+        // Time filter chip bar: six equal chips from x=12 to x=372.
+        assert_eq!(layout.time_bar.h, TIME_BAR_HEIGHT);
+        assert_eq!(layout.time_chips.len(), 6);
+        assert!(close(layout.time_chips[0].x, SIDE_MARGIN));
+        assert!(close(layout.time_chips[5].right(), WINDOW_WIDTH - SIDE_MARGIN));
+        let day2_chip = layout.time_chips[3].center();
+        assert_eq!(
+            layout.hit_test(day2_chip.0, day2_chip.1),
+            HitTarget::TimeChip(TimeFilter::Day2)
         );
 
         // Viewport starts right below the filter bar.

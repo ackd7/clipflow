@@ -53,7 +53,7 @@ use crate::ui::layout::{
     compute_layout, ensure_visible, CardInput, HitTarget, LayoutState, WINDOW_HEIGHT, WINDOW_WIDTH,
 };
 use crate::ui::renderer::{RenderState, Renderer};
-use crate::ui::theme::{dip_to_px_i32, px_to_dip, FilterKind, Palette};
+use crate::ui::theme::{dip_to_px_i32, px_to_dip, FilterKind, Palette, TimeFilter};
 use crate::ui::tray::{load_embedded_icon, TrayAction, TrayIcon, WM_APP_TRAY};
 use crate::win_util::{
     self, compute_popup_position, wide_null, ThemeInfo, MAIN_WINDOW_CLASS, WM_APP_WAKE_EXISTING,
@@ -62,6 +62,7 @@ use crate::win_util::{
 const MAX_LIST_ITEMS: usize = 200;
 const HOTKEY_ID_WIN_V: i32 = 1;
 const TOGGLE_DEBOUNCE_MS: u64 = 120;
+const PRUNE_INTERVAL_MS: u64 = 10 * 60 * 1_000;
 
 const CARD_CMD_PASTE: usize = 1001;
 const CARD_CMD_OPEN_URL_BASE: usize = 1100;
@@ -83,6 +84,7 @@ struct AppState {
     items: Vec<ClipboardItem>,
     layout: LayoutState,
     active_filter: FilterKind,
+    time_filter: TimeFilter,
     query: String,
     search_focused: bool,
     selected: Option<usize>,
@@ -99,9 +101,19 @@ struct AppState {
     kernel_hotkey_registered: bool,
     wm_taskbar_created: u32,
     last_toggle_tick: u64,
+    last_prune_tick: u64,
 }
 
 impl AppState {
+    fn maybe_prune_expired(&mut self) {
+        let now = unsafe { GetTickCount64() };
+        if self.last_prune_tick == 0 || now.saturating_sub(self.last_prune_tick) >= PRUNE_INTERVAL_MS
+        {
+            self.last_prune_tick = now;
+            let _ = self.storage.prune_expired();
+        }
+    }
+
     fn reload_items(&mut self) {
         let (kind_filter, links_only) = match self.active_filter {
             FilterKind::All => (None, false),
@@ -110,9 +122,18 @@ impl AppState {
             FilterKind::Files => (Some(ItemKind::Files), false),
             FilterKind::Links => (None, true),
         };
+        let now_ms = unix_now();
+        let today_start_ms = win_util::local_today_start_ms(now_ms);
+        let time_bounds = self.time_filter.bounds_ms(now_ms, today_start_ms);
         self.items = self
             .storage
-            .list_items_filtered(&self.query, kind_filter, links_only, MAX_LIST_ITEMS)
+            .list_items_with_filters(
+                &self.query,
+                kind_filter,
+                links_only,
+                time_bounds,
+                MAX_LIST_ITEMS,
+            )
             .unwrap_or_default();
 
         if self.items.is_empty() {
@@ -173,6 +194,7 @@ impl AppState {
             hovered: self.hovered,
             pressed: self.pressed,
             active_filter: self.active_filter,
+            time_filter: self.time_filter,
             query: &self.query,
             search_focused: self.search_focused,
             now_ts: unix_now(),
@@ -189,8 +211,10 @@ impl AppState {
         }
 
         self.refresh_theme();
+        self.maybe_prune_expired();
         self.query.clear();
         self.active_filter = FilterKind::All;
+        self.time_filter = TimeFilter::All;
         self.layout.scroll_offset = 0.0;
         self.selected = Some(0);
         self.hovered = HitTarget::None;
@@ -678,6 +702,7 @@ fn run_inner(storage: Storage) -> Result<(), String> {
             items: Vec::new(),
             layout: LayoutState::default(),
             active_filter: FilterKind::All,
+            time_filter: TimeFilter::All,
             query: String::new(),
             search_focused: false,
             selected: None,
@@ -692,6 +717,7 @@ fn run_inner(storage: Storage) -> Result<(), String> {
             kernel_hotkey_registered: false,
             wm_taskbar_created,
             last_toggle_tick: 0,
+            last_prune_tick: 0,
         };
         app.setup_win_v_binding();
         app.reload_items();
@@ -982,6 +1008,12 @@ unsafe extern "system" fn wnd_proc(
                             st.reload_items();
                             st.paint_now();
                         }
+                        HitTarget::TimeChip(tf) => {
+                            st.time_filter = tf;
+                            st.layout.scroll_offset = 0.0;
+                            st.reload_items();
+                            st.paint_now();
+                        }
                         HitTarget::CardBody(idx) => st.paste_item_at(idx),
                         HitTarget::CardPin(idx) => st.toggle_pin_at(idx),
                         HitTarget::CardOpenUrl(idx) => st.open_url_at(idx, 0),
@@ -1223,6 +1255,7 @@ unsafe fn update_cursor_for_hit(hit: HitTarget) {
         | HitTarget::Settings
         | HitTarget::SearchClear
         | HitTarget::FilterChip(_)
+        | HitTarget::TimeChip(_)
         | HitTarget::CardBody(_)
         | HitTarget::CardPin(_)
         | HitTarget::CardOpenUrl(_)

@@ -31,6 +31,7 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE,
     REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE,
 };
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -565,6 +566,17 @@ pub fn set_system_win_v_disabled(disabled: bool) -> Result<(), WinUtilError> {
         let _ = write_registry_dword(CLIPBOARD_KEY, "EnableClipboardHistory", 1);
     }
     Ok(())
+}
+
+/// Unix-millisecond timestamp for today's local midnight (`00:00:00.000`).
+pub fn local_today_start_ms(now_ms: i64) -> i64 {
+    let st = unsafe { GetLocalTime() };
+    let elapsed_ms = (i64::from(st.wHour) * 3_600
+        + i64::from(st.wMinute) * 60
+        + i64::from(st.wSecond))
+        * 1_000
+        + i64::from(st.wMilliseconds);
+    now_ms.saturating_sub(elapsed_ms)
 }
 
 /// Restart Windows Explorer so `DisabledHotkeys` takes effect immediately

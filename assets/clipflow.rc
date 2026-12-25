@@ -1,8 +1,8 @@
 1 ICON "clipflow.ico"
 
 1 VERSIONINFO
-FILEVERSION     0,3,0,0
-PRODUCTVERSION  0,3,0,0
+FILEVERSION     0,4,0,0
+PRODUCTVERSION  0,4,0,0
 FILEFLAGSMASK   0x3fL
 FILEFLAGS       0x0L
 FILEOS          0x40004L
@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "ackd7"
             VALUE "FileDescription",  "ClipFlow - Windows 11 Native Clipboard Manager"
-            VALUE "FileVersion",      "0.3.0.0"
+            VALUE "FileVersion",      "0.4.0.0"
             VALUE "InternalName",     "clipflow.exe"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ackd7"
             VALUE "OriginalFilename", "clipflow.exe"
             VALUE "ProductName",      "ClipFlow"
-            VALUE "ProductVersion",   "0.3.0.0"
+            VALUE "ProductVersion",   "0.4.0.0"
         END
     END
     BLOCK "VarFileInfo"

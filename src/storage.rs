@@ -33,8 +33,12 @@ use crate::url::extract_urls;
 const PREVIEW_MAX_CHARS: usize = 240;
 /// Maximum number of lines kept in `text_preview`.
 const PREVIEW_MAX_LINES: usize = 4;
-/// Marker file next to `winv-rs.exe` that activates portable mode.
+/// Marker file next to `clipflow.exe` that activates portable mode.
 pub const PORTABLE_MARKER_FILE: &str = "portable.flag";
+/// Default retention period for unpinned history items (7 days).
+pub const RETENTION_DAYS: i64 = 7;
+/// Default retention duration in milliseconds (7 days).
+pub const RETENTION_MS: i64 = RETENTION_DAYS * 86_400_000;
 
 const ITEM_COLUMNS: &str = "id, kind, content_hash, text_preview, full_text, urls, \
      image_path, image_width, image_height, file_paths, pinned, created_at, updated_at, source_app";
@@ -181,7 +185,9 @@ impl Storage {
                 }
             }
         }
-        Self::open_at(&target)
+        let storage = Self::open_at(&target)?;
+        let _ = storage.prune_expired();
+        Ok(storage)
     }
 
     /// Open (creating if needed) the database in an explicit directory.
@@ -414,17 +420,43 @@ impl Storage {
         links_only: bool,
         limit: usize,
     ) -> Result<Vec<ClipboardItem>> {
+        self.list_items_with_filters(query, kind, links_only, (None, None), limit)
+    }
+
+    /// List items with SQL-level kind, hyperlink, and time-range (`start_ms <=
+    /// updated_at < end_ms`) filtering before applying `limit`.
+    pub fn list_items_with_filters(
+        &self,
+        query: &str,
+        kind: Option<ItemKind>,
+        links_only: bool,
+        time_bounds: (Option<i64>, Option<i64>),
+        limit: usize,
+    ) -> Result<Vec<ClipboardItem>> {
         if limit == 0 {
             return Ok(Vec::new());
         }
         let tokens: Vec<String> = query.split_whitespace().map(|t| t.to_lowercase()).collect();
-        let mut clauses: Vec<&'static str> = Vec::new();
-        if kind.is_some() {
-            clauses.push("kind = ?1");
+        let (start_ms, end_ms) = time_bounds;
+
+        let mut clauses: Vec<String> = Vec::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(k) = kind {
+            values.push(rusqlite::types::Value::Text(k.as_str().to_string()));
+            clauses.push(format!("kind = ?{}", values.len()));
         }
         if links_only {
-            clauses.push("urls != '[]'");
+            clauses.push("urls != '[]'".to_string());
         }
+        if let Some(s) = start_ms {
+            values.push(rusqlite::types::Value::Integer(s));
+            clauses.push(format!("updated_at >= ?{}", values.len()));
+        }
+        if let Some(e) = end_ms {
+            values.push(rusqlite::types::Value::Integer(e));
+            clauses.push(format!("updated_at < ?{}", values.len()));
+        }
+
         let where_sql = if clauses.is_empty() {
             String::new()
         } else {
@@ -433,59 +465,30 @@ impl Storage {
         let order_sql = " ORDER BY pinned DESC, updated_at DESC, id DESC";
 
         if tokens.is_empty() {
-            let sql = match kind {
-                Some(_) => format!(
-                    "SELECT {ITEM_COLUMNS} FROM items{where_sql}{order_sql} LIMIT ?2"
-                ),
-                None => format!(
-                    "SELECT {ITEM_COLUMNS} FROM items{where_sql}{order_sql} LIMIT ?1"
-                ),
-            };
+            values.push(rusqlite::types::Value::Integer(limit as i64));
+            let sql = format!(
+                "SELECT {ITEM_COLUMNS} FROM items{where_sql}{order_sql} LIMIT ?{}",
+                values.len()
+            );
             let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(values), row_to_item)?;
             let mut out = Vec::new();
-            match kind {
-                Some(k) => {
-                    let rows = stmt.query_map(params![k.as_str(), limit as i64], row_to_item)?;
-                    for row in rows {
-                        out.push(row?);
-                    }
-                }
-                None => {
-                    let rows = stmt.query_map(params![limit as i64], row_to_item)?;
-                    for row in rows {
-                        out.push(row?);
-                    }
-                }
+            for row in rows {
+                out.push(row?);
             }
             return Ok(out);
         }
 
         let sql = format!("SELECT {ITEM_COLUMNS} FROM items{where_sql}{order_sql}");
         let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(values), row_to_item)?;
         let mut out = Vec::new();
-        match kind {
-            Some(k) => {
-                let rows = stmt.query_map(params![k.as_str()], row_to_item)?;
-                for row in rows {
-                    let item = row?;
-                    if item_matches(&item, &tokens) {
-                        out.push(item);
-                        if out.len() >= limit {
-                            break;
-                        }
-                    }
-                }
-            }
-            None => {
-                let rows = stmt.query_map([], row_to_item)?;
-                for row in rows {
-                    let item = row?;
-                    if item_matches(&item, &tokens) {
-                        out.push(item);
-                        if out.len() >= limit {
-                            break;
-                        }
-                    }
+        for row in rows {
+            let item = row?;
+            if item_matches(&item, &tokens) {
+                out.push(item);
+                if out.len() >= limit {
+                    break;
                 }
             }
         }
@@ -611,6 +614,25 @@ impl Storage {
             .execute("DELETE FROM items WHERE pinned = 0", [])?;
         self.cleanup_orphan_images()?;
         Ok(deleted)
+    }
+
+    /// Delete unpinned items older than the 7-day retention window relative to
+    /// `now_ms`, cleaning up any orphaned PNGs. Pinned items are always kept.
+    pub fn prune_expired_at(&self, now_ms: i64) -> Result<usize> {
+        let cutoff = now_ms.saturating_sub(RETENTION_MS);
+        let deleted = self.conn.execute(
+            "DELETE FROM items WHERE pinned = 0 AND updated_at < ?1",
+            params![cutoff],
+        )?;
+        if deleted > 0 {
+            self.cleanup_orphan_images()?;
+        }
+        Ok(deleted)
+    }
+
+    /// Delete unpinned items older than 7 days using the current wall clock.
+    pub fn prune_expired(&self) -> Result<usize> {
+        self.prune_expired_at(now_millis())
     }
 
     /// Remove PNG files under `images/` that are not referenced by any row.
@@ -1319,5 +1341,92 @@ mod tests {
         let files = st.list_items_filtered("spec", Some(ItemKind::Files), false, 5).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].id, file.id);
+    }
+
+    #[test]
+    fn prune_expired_keeps_7_days_and_pinned_and_filters_by_time_bounds() {
+        let tmp = TempDir::new("retention_and_time");
+        let st = Storage::open_at(&tmp.path).unwrap();
+
+        let day_ms = 86_400_000i64;
+        let hour_ms = 3_600_000i64;
+        let today = 1_700_000_000_000i64;
+        let now = today + 14 * hour_ms;
+
+        let recent = st.upsert_text("within 1 hour").unwrap();
+        let day2 = st.upsert_text("from yesterday").unwrap();
+        let day3 = st.upsert_text("from 2 days ago").unwrap();
+        let old_unpinned = st
+            .upsert_image(b"\x89PNG\r\n\x1a\nold-unpinned", 16, 16)
+            .unwrap();
+        let old_pinned = st
+            .upsert_image(b"\x89PNG\r\n\x1a\nold-pinned", 16, 16)
+            .unwrap();
+        st.toggle_pin(old_pinned.id).unwrap();
+
+        // Set deterministic timestamps.
+        st.conn
+            .execute(
+                "UPDATE items SET updated_at = ?1 WHERE id = ?2",
+                params![now - 10 * 60_000, recent.id],
+            )
+            .unwrap();
+        st.conn
+            .execute(
+                "UPDATE items SET updated_at = ?1 WHERE id = ?2",
+                params![today - 5 * hour_ms, day2.id],
+            )
+            .unwrap();
+        st.conn
+            .execute(
+                "UPDATE items SET updated_at = ?1 WHERE id = ?2",
+                params![today - day_ms - 5 * hour_ms, day3.id],
+            )
+            .unwrap();
+        st.conn
+            .execute(
+                "UPDATE items SET updated_at = ?1 WHERE id = ?2",
+                params![now - 8 * day_ms, old_unpinned.id],
+            )
+            .unwrap();
+        st.conn
+            .execute(
+                "UPDATE items SET updated_at = ?1 WHERE id = ?2",
+                params![now - 10 * day_ms, old_pinned.id],
+            )
+            .unwrap();
+
+        // Prune expired (> 7 days): removes old_unpinned + its PNG, preserves old_pinned.
+        let pruned = st.prune_expired_at(now).unwrap();
+        assert_eq!(pruned, 1);
+        assert!(st.get_item(old_unpinned.id).unwrap().is_none());
+        assert!(!st.image_abs_path(&old_unpinned).unwrap().exists());
+        assert!(st.get_item(old_pinned.id).unwrap().is_some());
+        assert!(st.image_abs_path(&old_pinned).unwrap().exists());
+
+        // Time-range filtering: 1 hour, day 2 (yesterday), day 3.
+        let h1 = st
+            .list_items_with_filters("", None, false, (Some(now - hour_ms), None), 50)
+            .unwrap();
+        assert_eq!(h1.len(), 1);
+        assert_eq!(h1[0].id, recent.id);
+
+        let d2 = st
+            .list_items_with_filters("", None, false, (Some(today - day_ms), Some(today)), 50)
+            .unwrap();
+        assert_eq!(d2.len(), 1);
+        assert_eq!(d2[0].id, day2.id);
+
+        let d3 = st
+            .list_items_with_filters(
+                "",
+                None,
+                false,
+                (Some(today - 2 * day_ms), Some(today - day_ms)),
+                50,
+            )
+            .unwrap();
+        assert_eq!(d3.len(), 1);
+        assert_eq!(d3[0].id, day3.id);
     }
 }

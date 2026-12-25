@@ -75,6 +75,76 @@ impl fmt::Display for FilterKind {
     }
 }
 
+const HOUR_MS: i64 = 3_600_000;
+const DAY_MS: i64 = 86_400_000;
+
+/// Time-range filter chips shown below the content-type filter row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TimeFilter {
+    /// All items within the 7-day retention window (plus pinned items).
+    #[default]
+    All,
+    /// Updated within the last 1 hour (`[now - 1h, ∞)`).
+    LastHour,
+    /// Updated within the last 24 hours (`[now - 24h, ∞)`).
+    Last24Hours,
+    /// Local calendar yesterday / 2nd day (`[today_start - 1d, today_start)`).
+    Day2,
+    /// Local calendar day before yesterday / 3rd day (`[today_start - 2d, today_start - 1d)`).
+    Day3,
+    /// Earlier within the 7-day window (`[now - 7d, today_start - 2d)`).
+    Days4To7,
+}
+
+impl TimeFilter {
+    /// Fixed left-to-right order of the six time-filter chips.
+    pub const ALL: [TimeFilter; 6] = [
+        TimeFilter::All,
+        TimeFilter::LastHour,
+        TimeFilter::Last24Hours,
+        TimeFilter::Day2,
+        TimeFilter::Day3,
+        TimeFilter::Days4To7,
+    ];
+
+    /// Compact Chinese label rendered on the chip.
+    pub fn label(self) -> &'static str {
+        match self {
+            TimeFilter::All => "全部",
+            TimeFilter::LastHour => "1小时",
+            TimeFilter::Last24Hours => "24小时",
+            TimeFilter::Day2 => "第2天",
+            TimeFilter::Day3 => "第3天",
+            TimeFilter::Days4To7 => "4-7天",
+        }
+    }
+
+    /// Inclusive lower bound and exclusive upper bound `(start_ms, end_ms)` for
+    /// SQL `updated_at >= start_ms` / `updated_at < end_ms`.
+    pub fn bounds_ms(self, now_ms: i64, today_start_ms: i64) -> (Option<i64>, Option<i64>) {
+        match self {
+            TimeFilter::All => (None, None),
+            TimeFilter::LastHour => (Some(now_ms.saturating_sub(HOUR_MS)), None),
+            TimeFilter::Last24Hours => (Some(now_ms.saturating_sub(DAY_MS)), None),
+            TimeFilter::Day2 => (Some(today_start_ms - DAY_MS), Some(today_start_ms)),
+            TimeFilter::Day3 => (
+                Some(today_start_ms - 2 * DAY_MS),
+                Some(today_start_ms - DAY_MS),
+            ),
+            TimeFilter::Days4To7 => (
+                Some(now_ms.saturating_sub(7 * DAY_MS)),
+                Some(today_start_ms - 2 * DAY_MS),
+            ),
+        }
+    }
+}
+
+impl fmt::Display for TimeFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
 /// A straight-alpha RGBA colour (channels are sRGB, alpha is 0.0–1.0).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgba {
@@ -510,6 +580,35 @@ mod tests {
         // The five variants are distinct keys for hit targets.
         assert_eq!(FilterKind::ALL.len(), 5);
         assert_ne!(FilterKind::Text, FilterKind::Links);
+    }
+
+    #[test]
+    fn time_filter_bounds_cover_hour_24h_and_calendar_days() {
+        let labels: Vec<_> = TimeFilter::ALL.iter().map(|t| t.label()).collect();
+        assert_eq!(labels, ["全部", "1小时", "24小时", "第2天", "第3天", "4-7天"]);
+        let today = 1_700_000_000_000i64;
+        let now = today + 14 * HOUR_MS;
+        assert_eq!(TimeFilter::All.bounds_ms(now, today), (None, None));
+        assert_eq!(
+            TimeFilter::LastHour.bounds_ms(now, today),
+            (Some(now - HOUR_MS), None)
+        );
+        assert_eq!(
+            TimeFilter::Last24Hours.bounds_ms(now, today),
+            (Some(now - DAY_MS), None)
+        );
+        assert_eq!(
+            TimeFilter::Day2.bounds_ms(now, today),
+            (Some(today - DAY_MS), Some(today))
+        );
+        assert_eq!(
+            TimeFilter::Day3.bounds_ms(now, today),
+            (Some(today - 2 * DAY_MS), Some(today - DAY_MS))
+        );
+        assert_eq!(
+            TimeFilter::Days4To7.bounds_ms(now, today),
+            (Some(now - 7 * DAY_MS), Some(today - 2 * DAY_MS))
+        );
     }
 
     #[test]

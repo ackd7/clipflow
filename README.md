@@ -23,8 +23,10 @@
 - **彻底替代系统 `Win+V`（双重接管机制）**
   - **内核级 `RegisterHotKey` 优先**：开启设置菜单「彻底替代系统原版 Win+V」（安装版默认勾选，卸载自动还原）后，通过 Windows 官方 `Explorer\Advanced\DisabledHotkeys` 释放系统热键并由内核级 `RegisterHotKey` 独占 `Win+V`，**即使前台是管理员权限窗口也不会漏弹原版剪贴板**
   - **独立高优先级钩子线程兜底**：未禁用系统热键前（或便携版零注册表模式），`WH_KEYBOARD_LL` 运行在独立 `winv-hotkey` 线程中，彻底隔离 UI/GPU/磁盘操作，杜绝超 300ms 被 Windows 静默摘钩，并自带防连按与快速按键防竞争状态跟踪
-- **关机重启不丢失**
+- **关机重启不丢失 + 7 天自动留存与按时间筛选**
   - 使用内嵌 SQLite（WAL 模式 + `synchronous=NORMAL`）持久化保存至 `%LOCALAPPDATA%\ClipFlow\history.db`（从旧版 `WinVRs` 升级时自动无损迁移历史）
+  - **7 天自动留存**：未置顶的历史记录自动保留最近 7 天，过期条目与孤立图片自动清理，控制磁盘占用；**已置顶项永久保留**不受 7 天清理影响
+  - **一键按时间筛选**：面板内置时间筛选栏（`全部` / `1小时` / `24小时` / `第2天` / `第3天` / `4-7天`），支持与内容类型（文本/图片/文件/链接）及搜索关键词组合筛选
   - 监听系统关机事件（`WM_QUERYENDSESSION` / `WM_ENDSESSION`）自动执行 WAL checkpoint 落盘
   - 支持右键托盘/设置菜单一键开启「开机自动启动」
 - **文本、图片、文件全格式支持**
@@ -60,12 +62,12 @@
 前往 [Releases](https://github.com/ackd7/clipflow/releases) 按需选择以下两个版本：
 
 ### 1. 安装版（推荐日常使用）
-- 下载 `clipflow-v0.3.0-x86_64-setup.exe` 并运行安装向导（无需管理员权限，默认安装至 `%LOCALAPPDATA%\Programs\ClipFlow`）。
+- 下载 `clipflow-v0.4.0-x86_64-setup.exe` 并运行安装向导（无需管理员权限，默认安装至 `%LOCALAPPDATA%\Programs\ClipFlow`）。
 - 支持一键创建开始菜单 / 桌面快捷方式、勾选开机自动启动、勾选「彻底替代系统原版 Win+V」，并注册到 Windows 11「已安装的应用」可随时干净卸载（卸载时自动恢复系统原版 `Win+V`）。
 - 剪贴板历史保存在 `%LOCALAPPDATA%\ClipFlow\history.db`（卸载程序不会误删你的历史数据；从旧版 `winv-rs` 升级会自动迁移原有历史）。
 
 ### 2. 便携版（免安装 / U 盘随身带）
-- 下载 `clipflow-v0.3.0-x86_64-portable.zip`，解压后直接双击 `clipflow.exe` 即可运行。
+- 下载 `clipflow-v0.4.0-x86_64-portable.zip`，解压后直接双击 `clipflow.exe` 即可运行。
 - 压缩包内置 `portable.flag` 标记文件（也可通过 `--portable` 启动参数启用），所有历史数据库与图片均保存在程序同目录的 `data\` 文件夹下，不写入系统 `AppData`。
 
 > 提示：安装或勾选「彻底替代系统原版 Win+V」后，在设置菜单点击该选项并选择重启一次资源管理器（或重启电脑），即可让 `ClipFlow` 永久内核级独占 `Win+V`。
