@@ -27,14 +27,16 @@ use windows::Win32::Foundation::{BOOL, HANDLE, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BI_RGB, DIB_RGB_COLORS, HDC,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
-    PostMessageW, SetForegroundWindow, TrackPopupMenu, HICON, HMENU, ICONINFO, MENU_ITEM_FLAGS,
-    MF_CHECKED, MF_SEPARATOR, MF_STRING, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_NULL,
+    LoadImageW, PostMessageW, SetForegroundWindow, TrackPopupMenu, HICON, HMENU, ICONINFO,
+    IMAGE_ICON, LR_DEFAULTCOLOR, MENU_ITEM_FLAGS, MF_CHECKED, MF_SEPARATOR, MF_STRING,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_NULL,
 };
 
 use crate::win_util::wide_null;
@@ -46,7 +48,7 @@ pub const WM_APP_TRAY: u32 = WM_APP + 10;
 pub const TRAY_ICON_ID: u32 = 1;
 
 /// Tooltip shown when the pointer rests on the tray icon.
-pub const TRAY_TOOLTIP: &str = "WinV 剪贴板";
+pub const TRAY_TOOLTIP: &str = "ClipFlow 剪贴板";
 
 /// Edge length of the generated clipboard icon.
 pub const ICON_SIZE: usize = 32;
@@ -332,10 +334,12 @@ impl TrayIcon {
         Self::with_accent(hwnd, accent)
     }
 
-    /// Add the tray icon with an explicit accent colour for the generated
-    /// clipboard bitmap.
+    /// Add the tray icon with an explicit accent colour for the fallback
+    /// clipboard bitmap. Prefers the embedded app icon resource (ID 1).
     pub fn with_accent(hwnd: HWND, accent_rgb: (u8, u8, u8)) -> Result<Self, TrayError> {
-        let hicon = create_clipboard_icon(accent_rgb)?;
+        let hicon = load_embedded_icon(32)
+            .or_else(|| create_clipboard_icon(accent_rgb).ok())
+            .ok_or_else(|| TrayError::Icon("failed to create tray icon".to_string()))?;
 
         let mut nid = base_nid(hwnd, TRAY_ICON_ID);
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
@@ -469,6 +473,27 @@ unsafe fn append_item(
     AppendMenuW(menu, flags, id as usize, PCWSTR(wide.as_ptr())).map_err(TrayError::from)
 }
 
+/// Load the embedded Windows `.ico` resource (ID 1) at the requested square size.
+pub fn load_embedded_icon(size: i32) -> Option<HICON> {
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        let handle = LoadImageW(
+            module,
+            PCWSTR(1usize as *const u16),
+            IMAGE_ICON,
+            size,
+            size,
+            LR_DEFAULTCOLOR,
+        )
+        .ok()?;
+        if handle.0.is_null() {
+            None
+        } else {
+            Some(HICON(handle.0))
+        }
+    }
+}
+
 /// Build the settings / tray right-click menu.
 pub fn build_tray_menu(
     autostart_enabled: bool,
@@ -516,7 +541,7 @@ mod tests {
         assert_eq!(WM_APP_TRAY, WM_APP + 10);
         assert_eq!(WM_APP_TRAY, 32778);
         assert_eq!(TRAY_ICON_ID, 1);
-        assert_eq!(TRAY_TOOLTIP, "WinV 剪贴板");
+        assert_eq!(TRAY_TOOLTIP, "ClipFlow 剪贴板");
     }
 
     #[test]

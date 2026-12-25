@@ -37,10 +37,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTCAPTION, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDYES, MB_ICONINFORMATION,
     MB_ICONQUESTION, MB_YESNO, MF_SEPARATOR, MF_STRING, MSG, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOZORDER, SW_HIDE, SW_SHOW, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLIPBOARDUPDATE, WM_DESTROY, WM_DPICHANGED,
-    WM_DWMCOLORIZATIONCOLORCHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCLBUTTONDOWN, WM_NULL,
-    WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW,
+    WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WM_CHAR, WM_CLIPBOARDUPDATE, WM_DESTROY,
+    WM_DPICHANGED, WM_DWMCOLORIZATIONCOLORCHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_HOTKEY,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCLBUTTONDOWN,
+    WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW,
     WS_CLIPCHILDREN, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -54,7 +54,7 @@ use crate::ui::layout::{
 };
 use crate::ui::renderer::{RenderState, Renderer};
 use crate::ui::theme::{dip_to_px_i32, px_to_dip, FilterKind, Palette};
-use crate::ui::tray::{TrayAction, TrayIcon, WM_APP_TRAY};
+use crate::ui::tray::{load_embedded_icon, TrayAction, TrayIcon, WM_APP_TRAY};
 use crate::win_util::{
     self, compute_popup_position, wide_null, ThemeInfo, MAIN_WINDOW_CLASS, WM_APP_WAKE_EXISTING,
 };
@@ -240,7 +240,12 @@ impl AppState {
         self.visible = false;
         self.hovered = HitTarget::None;
         self.pressed = HitTarget::None;
-        self.dragging_scroll = false;
+        if self.dragging_scroll {
+            self.dragging_scroll = false;
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+        }
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
@@ -445,7 +450,7 @@ impl AppState {
                         )
                     };
                     let msg_w = wide_null(msg);
-                    let title_w = wide_null("WinV-RS");
+                    let title_w = wide_null("ClipFlow");
                     let answer = unsafe {
                         MessageBoxW(
                             self.hwnd,
@@ -608,7 +613,7 @@ pub fn run(storage: Storage) -> Result<(), String> {
 
 fn run_inner(storage: Storage) -> Result<(), String> {
     let class_w = wide_null(MAIN_WINDOW_CLASS);
-    let title_w = wide_null("WinV-RS");
+    let title_w = wide_null("ClipFlow");
 
     unsafe {
         let hinstance = GetModuleHandleW(None)
@@ -619,6 +624,8 @@ fn run_inner(storage: Storage) -> Result<(), String> {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(wnd_proc),
             hInstance: hinstance.into(),
+            hIcon: load_embedded_icon(32).unwrap_or_default(),
+            hIconSm: load_embedded_icon(16).unwrap_or_default(),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             lpszClassName: PCWSTR(class_w.as_ptr()),
             ..Default::default()
@@ -854,6 +861,18 @@ unsafe extern "system" fn wnd_proc(
             return LRESULT(0);
         }
 
+        WM_CANCELMODE => {
+            if let Ok(mut st) = state_cell.try_borrow_mut() {
+                if st.dragging_scroll {
+                    st.dragging_scroll = false;
+                    st.pressed = HitTarget::None;
+                    let _ = ReleaseCapture();
+                    st.paint_now();
+                }
+            }
+            return LRESULT(0);
+        }
+
         WM_MOUSEMOVE => {
             let (dx, dy) = lparam_to_dip(lparam, state_cell);
             if let Ok(mut st) = state_cell.try_borrow_mut() {
@@ -1049,7 +1068,14 @@ unsafe extern "system" fn wnd_proc(
                     }
                     return LRESULT(0);
                 } else if vk == VK_BACK.0 {
-                    if st.query.pop().is_some() {
+                    let changed = if ctrl {
+                        let had = !st.query.is_empty();
+                        st.query.clear();
+                        had
+                    } else {
+                        st.query.pop().is_some()
+                    };
+                    if changed {
                         st.search_focused = true;
                         st.layout.scroll_offset = 0.0;
                         st.reload_items();

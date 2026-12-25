@@ -141,13 +141,13 @@ impl Storage {
             }
         }
         match local_app_data {
-            Some(v) if !v.as_os_str().is_empty() => v.join("WinVRs"),
-            _ => std::env::temp_dir().join("WinVRs"),
+            Some(v) if !v.as_os_str().is_empty() => v.join("ClipFlow"),
+            _ => std::env::temp_dir().join("ClipFlow"),
         }
     }
 
     /// True when running in portable mode (`--portable` CLI flag or a
-    /// `portable.flag` file beside `winv-rs.exe`).
+    /// `portable.flag` file beside `clipflow.exe`).
     pub fn is_portable() -> bool {
         if std::env::args_os().any(|a| a == "--portable") {
             return true;
@@ -159,7 +159,7 @@ impl Storage {
     }
 
     /// Default data directory: `<exe_dir>\data` in portable mode, otherwise
-    /// `%LOCALAPPDATA%\WinVRs`.
+    /// `%LOCALAPPDATA%\ClipFlow`.
     pub fn default_dir() -> PathBuf {
         let exe_dir = std::env::current_exe()
             .ok()
@@ -169,8 +169,19 @@ impl Storage {
     }
 
     /// Open (creating if needed) the database in the default data directory.
+    /// When upgrading from legacy `WinVRs`, seamlessly copies existing history
+    /// into `%LOCALAPPDATA%\ClipFlow` if no ClipFlow database exists yet.
     pub fn open_default() -> Result<Self> {
-        Self::open_at(&Self::default_dir())
+        let target = Self::default_dir();
+        if !Self::is_portable() && !target.join("history.db").exists() {
+            if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+                let legacy = local.join("WinVRs");
+                if legacy.join("history.db").exists() {
+                    let _ = migrate_legacy_dir(&legacy, &target);
+                }
+            }
+        }
+        Self::open_at(&target)
     }
 
     /// Open (creating if needed) the database in an explicit directory.
@@ -641,6 +652,30 @@ impl Storage {
 }
 
 // ---------------------------------------------------------------------- helpers
+
+fn migrate_legacy_dir(legacy: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target.join("images"))?;
+    for name in ["history.db", "history.db-wal", "history.db-shm"] {
+        let src = legacy.join(name);
+        if src.is_file() {
+            let _ = fs::copy(&src, target.join(name));
+        }
+    }
+    let legacy_imgs = legacy.join("images");
+    if legacy_imgs.is_dir() {
+        for entry in fs::read_dir(&legacy_imgs)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_file() {
+                let dst = target.join("images").join(entry.file_name());
+                if !dst.exists() {
+                    let _ = fs::copy(&path, &dst);
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 fn now_millis() -> i64 {
     SystemTime::now()
@@ -1242,15 +1277,15 @@ mod tests {
 
     #[test]
     fn portable_mode_resolves_to_exe_data_directory() {
-        let exe_dir = Path::new("D:\\Portable\\WinVRs");
+        let exe_dir = Path::new("D:\\Portable\\ClipFlow");
         let local = Path::new("C:\\Users\\demo\\AppData\\Local");
         assert_eq!(
             Storage::resolve_data_dir(Some(exe_dir), true, Some(local)),
-            PathBuf::from("D:\\Portable\\WinVRs\\data")
+            PathBuf::from("D:\\Portable\\ClipFlow\\data")
         );
         assert_eq!(
             Storage::resolve_data_dir(Some(exe_dir), false, Some(local)),
-            PathBuf::from("C:\\Users\\demo\\AppData\\Local\\WinVRs")
+            PathBuf::from("C:\\Users\\demo\\AppData\\Local\\ClipFlow")
         );
     }
 

@@ -672,34 +672,39 @@ impl Renderer {
 
         // Footer (source app + relative time + pin label).
         let footer_text = build_footer_text(item, state.now_ts);
-        self.draw_text(&footer_text, &self.fmt_small, card.footer_rect, p.text_weak);
+        self.draw_text(
+            &footer_text,
+            &self.fmt_small,
+            card.paint.footer_rect,
+            p.text_weak,
+        );
 
-        // Top-right action buttons (always shown when hovered/selected/pinned, subtle otherwise).
+        // Right-side action buttons (always shown when hovered/selected/pinned, subtle otherwise).
         let show_actions = is_card_hovered || is_selected || item.pinned;
 
-        // Pin button.
+        // Pin button (bottom-right, Windows 11 Win+V style).
         if show_actions {
             let pin_hovered = state.hovered == HitTarget::CardPin(idx);
             if pin_hovered {
-                self.fill_round_rect(card.pin_rect, 4.0, p.action_hover_bg);
+                self.fill_round_rect(card.paint.pin_rect, 4.0, p.action_hover_bg);
             }
             let (pin_glyph, pin_color) = if item.pinned {
                 (ICON_PINNED, p.accent)
             } else {
                 (ICON_UNPINNED, p.text_secondary)
             };
-            self.draw_text(pin_glyph, &self.fmt_icon, card.pin_rect, pin_color);
+            self.draw_text(pin_glyph, &self.fmt_icon, card.paint.pin_rect, pin_color);
         }
 
         // Direct open URL / Reveal File button.
-        if let Some(open_r) = card.open_url_rect {
+        if let Some(open_r) = card.paint.open_url_rect {
             if is_card_hovered || is_selected {
                 if state.hovered == HitTarget::CardOpenUrl(idx) {
                     self.fill_round_rect(open_r, 4.0, p.link_pill_hover_bg);
                 }
                 self.draw_text(ICON_OPEN_LINK, &self.fmt_icon_sm, open_r, p.link_pill_text);
             }
-        } else if let Some(rev_r) = card.reveal_file_rect {
+        } else if let Some(rev_r) = card.paint.reveal_file_rect {
             if is_card_hovered || is_selected {
                 if state.hovered == HitTarget::CardRevealFile(idx) {
                     self.fill_round_rect(rev_r, 4.0, p.action_hover_bg);
@@ -713,24 +718,29 @@ impl Renderer {
             }
         }
 
-        // Delete button.
+        // Delete button (top-right).
         if is_card_hovered || is_selected {
             let del_hovered = state.hovered == HitTarget::CardDelete(idx);
             if del_hovered {
-                self.fill_round_rect(card.delete_rect, 4.0, p.danger_hover_bg);
+                self.fill_round_rect(card.paint.delete_rect, 4.0, p.danger_hover_bg);
             }
             let del_color = if del_hovered {
                 p.danger_text
             } else {
                 p.text_secondary
             };
-            self.draw_text(ICON_DELETE, &self.fmt_icon_sm, card.delete_rect, del_color);
+            self.draw_text(
+                ICON_DELETE,
+                &self.fmt_icon_sm,
+                card.paint.delete_rect,
+                del_color,
+            );
         }
     }
 
     fn draw_text_card(&self, card: &CardLayout, item: &ClipboardItem, state: &RenderState) {
         let p = state.palette;
-        if let Some(preview_r) = card.preview_rect {
+        if let Some(preview_r) = card.paint.preview_rect {
             let text = if item.text_preview.is_empty() {
                 item.full_text.as_str()
             } else {
@@ -739,7 +749,7 @@ impl Renderer {
             self.draw_text(text, &self.fmt_body, preview_r, p.text_primary);
         }
 
-        if let (Some(pill_r), Some(first_url)) = (card.link_pill_rect, item.urls.first()) {
+        if let (Some(pill_r), Some(first_url)) = (card.paint.link_pill_rect, item.urls.first()) {
             let hovered = state.hovered == HitTarget::CardOpenUrl(card.index);
             let bg = if hovered {
                 p.link_pill_hover_bg
@@ -770,7 +780,7 @@ impl Renderer {
         state: &RenderState,
     ) {
         let p = state.palette;
-        if let Some(thumb_r) = card.thumbnail_rect {
+        if let Some(thumb_r) = card.paint.thumbnail_rect {
             // Subtle backdrop frame behind thumbnail.
             let frame_bg = if p.is_dark {
                 Rgba::new(0, 0, 0, 0.28)
@@ -804,7 +814,7 @@ impl Renderer {
             }
         }
 
-        if let Some(badge_r) = card.resolution_badge_rect {
+        if let Some(badge_r) = card.paint.resolution_badge_rect {
             if item.image_width > 0 && item.image_height > 0 {
                 let label = format!("{}×{}", item.image_width, item.image_height);
                 self.fill_round_rect(badge_r, 3.0, p.badge_bg);
@@ -816,15 +826,15 @@ impl Renderer {
     fn draw_files_card(&self, card: &CardLayout, item: &ClipboardItem, state: &RenderState) {
         let p = state.palette;
         let first_path = item.file_paths.first().map(|s| s.as_str()).unwrap_or("");
-        let is_dir = Path::new(first_path).is_dir();
+        let is_dir = looks_like_directory(first_path);
 
-        if let Some(icon_r) = card.file_icon_rect {
+        if let Some(icon_r) = card.paint.file_icon_rect {
             self.fill_round_rect(icon_r, 6.0, p.link_pill_bg);
             let glyph = if is_dir { ICON_FOLDER } else { ICON_FILE };
             self.draw_text(glyph, &self.fmt_icon, icon_r, p.accent);
         }
 
-        if let Some(name_r) = card.file_name_rect {
+        if let Some(name_r) = card.paint.file_name_rect {
             let name = Path::new(first_path)
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -833,7 +843,7 @@ impl Renderer {
             self.draw_text(name, &self.fmt_body_bold, name_r, p.text_primary);
         }
 
-        if let Some(meta_r) = card.file_meta_rect {
+        if let Some(meta_r) = card.paint.file_meta_rect {
             let parent = Path::new(first_path)
                 .parent()
                 .and_then(|d| d.to_str())
@@ -847,7 +857,7 @@ impl Renderer {
             self.draw_text(&meta, &self.fmt_small, meta_r, p.text_secondary);
         }
 
-        if let Some(pill_r) = card.reveal_pill_rect {
+        if let Some(pill_r) = card.paint.reveal_pill_rect {
             let hovered = state.hovered == HitTarget::CardRevealFile(card.index);
             let bg = if hovered {
                 p.link_pill_hover_bg
@@ -1176,6 +1186,21 @@ fn format_url_pill(url: &str, total: usize) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// Pure path heuristic so painting never blocks on disk/SMB metadata syscalls.
+fn looks_like_directory(path: &str) -> bool {
+    if path.ends_with('\\') || path.ends_with('/') {
+        return true;
+    }
+    let name = Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    if name.is_empty() {
+        return true;
+    }
+    !name.contains('.')
 }
 
 fn build_footer_text(item: &ClipboardItem, now_ts: i64) -> String {

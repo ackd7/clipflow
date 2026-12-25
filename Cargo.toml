@@ -1,8 +1,8 @@
 [package]
-name = "winv-rs"
-version = "0.2.1"
+name = "clipflow"
+version = "0.3.0"
 edition = "2021"
-description = "Pure-Rust native Windows 11 Win+V clipboard history manager with persistent SQLite storage, image/file support, and direct hyperlink opening"
+description = "ClipFlow — Pure-Rust native Windows 11 Win+V clipboard history manager with Fluent Acrylic UI, persistent SQLite storage, image/file support & direct hyperlink opening"
 license = "MIT"
 
 [dependencies]

@@ -326,12 +326,31 @@ pub fn clamp_scroll(offset: f32, content_height: f32, viewport_height: f32) -> f
 // Card layout
 // ---------------------------------------------------------------------------
 
+/// Unclipped card-local geometry used during painting (inside Direct2D's
+/// viewport clip rect), so partially scrolled cards slide smoothly past the
+/// top/bottom edges without reflowing text, squishing thumbnails, or distorting icons.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CardPaintGeometry {
+    pub preview_rect: Option<RectF>,
+    pub link_pill_rect: Option<RectF>,
+    pub thumbnail_rect: Option<RectF>,
+    pub resolution_badge_rect: Option<RectF>,
+    pub file_icon_rect: Option<RectF>,
+    pub file_name_rect: Option<RectF>,
+    pub file_meta_rect: Option<RectF>,
+    pub reveal_pill_rect: Option<RectF>,
+    pub footer_rect: RectF,
+    pub pin_rect: RectF,
+    pub open_url_rect: Option<RectF>,
+    pub reveal_file_rect: Option<RectF>,
+    pub delete_rect: RectF,
+}
+
 /// One card's paint geometry and clickable sub-rectangles.
 ///
-/// `full_rect` is the unclipped card (useful for stable scroll maths) while
-/// `rect` is the visible part after intersecting with the viewport.  All
-/// sub-rectangles are likewise clipped to the visible area, so any match
-/// from [`LayoutState::hit_test`] is on screen.
+/// `full_rect` and `paint` hold unclipped geometry for smooth scrolling inside
+/// a Direct2D viewport clip, while `rect` and the hit-test rects are clipped to
+/// the visible viewport so [`LayoutState::hit_test`] never matches off-screen UI.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardLayout {
     /// Index into the full `cards` slice passed to [`compute_layout`].
@@ -342,6 +361,8 @@ pub struct CardLayout {
     pub rect: RectF,
     /// Unclipped card rectangle (may extend above/below the viewport).
     pub full_rect: RectF,
+    /// Unclipped sub-rectangles for jitter-free rendering under viewport clipping.
+    pub paint: CardPaintGeometry,
     /// Main clickable body (everything that is not an action button/pill).
     pub body_rect: RectF,
 
@@ -495,11 +516,28 @@ fn make_card(
         }
     }
 
+    let paint = CardPaintGeometry {
+        preview_rect,
+        link_pill_rect,
+        thumbnail_rect,
+        resolution_badge_rect,
+        file_icon_rect,
+        file_name_rect,
+        file_meta_rect,
+        reveal_pill_rect,
+        footer_rect,
+        pin_rect: pin,
+        open_url_rect: open_url,
+        reveal_file_rect: reveal_file,
+        delete_rect: delete,
+    };
+
     CardLayout {
         index,
         kind: input.kind,
         rect: visible,
         full_rect: full,
+        paint,
         body_rect: visible,
         preview_rect: preview_rect.map(|r| clip_rect(r, &visible)),
         link_pill_rect: link_pill_rect.map(|r| clip_rect(r, &visible)),

@@ -40,10 +40,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 /// Registry key holding per-user startup entries.
 pub const RUN_KEY_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// Value name WinV-RS uses under [`RUN_KEY_PATH`].
-pub const AUTOSTART_VALUE_NAME: &str = "WinVRs";
+/// Value name ClipFlow uses under [`RUN_KEY_PATH`].
+pub const AUTOSTART_VALUE_NAME: &str = "ClipFlow";
+/// Legacy value name cleaned up on upgrade.
+const LEGACY_AUTOSTART_VALUE_NAME: &str = "WinVRs";
 /// Default named mutex for the single-instance guard.
-pub const DEFAULT_MUTEX_NAME: &str = "Local\\WinVRs.SingleInstance";
+pub const DEFAULT_MUTEX_NAME: &str = "Local\\ClipFlow.SingleInstance";
 
 const PERSONALIZE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const ACCENT_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
@@ -51,8 +53,8 @@ const DWM_ACCENT_KEY: &str = r"Software\Microsoft\Windows\DWM";
 const EXPLORER_ADVANCED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 const CLIPBOARD_KEY: &str = r"Software\Microsoft\Clipboard";
 
-/// Window class that stage 2's hidden WinV-RS message window registers.
-pub const MAIN_WINDOW_CLASS: &str = "WinVRsMainWindow";
+/// Window class that ClipFlow's message window registers.
+pub const MAIN_WINDOW_CLASS: &str = "ClipFlowMainWindow";
 /// `WM_APP + 2`: wake the already-running instance and show its panel.
 pub const WM_APP_WAKE_EXISTING: u32 = WM_APP + 2;
 
@@ -360,8 +362,10 @@ pub fn is_autostart_enabled() -> Result<bool, WinUtilError> {
     is_autostart_enabled_for(AUTOSTART_VALUE_NAME)
 }
 
-/// Enable or disable auto-start for the WinV-RS Run value.
+/// Enable or disable auto-start for the ClipFlow Run value (and clean up any
+/// legacy WinVRs Run entry so the app never launches twice).
 pub fn set_autostart(enabled: bool) -> Result<(), WinUtilError> {
+    let _ = set_autostart_for(LEGACY_AUTOSTART_VALUE_NAME, false);
     set_autostart_for(AUTOSTART_VALUE_NAME, enabled)
 }
 

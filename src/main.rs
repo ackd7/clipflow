@@ -1,16 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! winv-rs — pure-Rust native Windows 11 `Win+V` clipboard history manager.
+//! ClipFlow — pure-Rust native Windows 11 `Win+V` clipboard history manager.
 //!
 //! Features:
 //! - Persistent SQLite (WAL) + on-disk PNG history that survives shutdown/reboot
 //! - Native Windows 11 Fluent Acrylic UI rendered with DirectComposition + Direct2D + DirectWrite
 //! - Full support for Text, Images, Files, and 1-click Hyperlink launching
-//! - Global `Win+V` interception, system tray, dark/light & Accent Color live sync
+//! - Kernel-level `RegisterHotKey` + dedicated-thread `Win+V` takeover, dark/light & Accent Color live sync
 
-use winv_rs::storage::Storage;
-use winv_rs::ui::window;
-use winv_rs::win_util::{self, SingleInstance, SingleInstanceError};
+use clipflow::storage::Storage;
+use clipflow::ui::window;
+use clipflow::win_util::{self, SingleInstance, SingleInstanceError};
 
 fn main() {
     // Installer / CLI maintenance flags (fast exit, no GUI).
@@ -46,6 +46,6 @@ fn main() {
     };
 
     if let Err(e) = window::run(storage) {
-        eprintln!("WinV-RS exited with error: {e}");
+        eprintln!("ClipFlow exited with error: {e}");
     }
 }

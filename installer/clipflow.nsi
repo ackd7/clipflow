@@ -2,23 +2,26 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.2.1"
+  !define APP_VERSION "0.3.0"
 !endif
 
-!define APP_NAME "WinV-RS"
-!define APP_EXE "winv-rs.exe"
+!define APP_NAME "ClipFlow"
+!define APP_EXE "clipflow.exe"
 !define APP_PUBLISHER "ackd7"
-!define APP_URL "https://github.com/ackd7/winv-rs"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinVRs"
+!define APP_URL "https://github.com/ackd7/clipflow"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClipFlow"
+!define LEGACY_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinVRs"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "..\dist\winv-rs-v${APP_VERSION}-x86_64-setup.exe"
-InstallDir "$LOCALAPPDATA\Programs\WinVRs"
+OutFile "..\dist\clipflow-v${APP_VERSION}-x86_64-setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\ClipFlow"
 InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
+!define MUI_ICON "..\assets\clipflow.ico"
+!define MUI_UNICON "..\assets\clipflow.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "立即启动 ${APP_NAME}（驻留右下角托盘，按 Win+V 呼出）"
@@ -35,12 +38,17 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
-Section "WinV-RS 主程序（必需）" SecCore
+Section "ClipFlow 主程序（必需）" SecCore
   SectionIn RO
 
-  ; Stop existing running instance before upgrading
+  ; Stop existing running instances (including legacy winv-rs.exe) before upgrading
   nsExec::ExecToLog 'taskkill /IM ${APP_EXE} /F'
+  nsExec::ExecToLog 'taskkill /IM winv-rs.exe /F'
   Sleep 300
+
+  ; Clean up legacy WinVRs startup entry if upgrading
+  DeleteRegValue HKCU "${RUN_KEY}" "WinVRs"
+  DeleteRegKey HKCU "${LEGACY_UNINST_KEY}"
 
   SetOutPath "$INSTDIR"
   File "..\target\release\${APP_EXE}"
@@ -59,21 +67,21 @@ Section "WinV-RS 主程序（必需）" SecCore
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" 1800
+  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" 1900
 SectionEnd
 
 Section "创建开始菜单快捷方式" SecStartMenu
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
 SectionEnd
 
 Section "创建桌面快捷方式" SecDesktop
-  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 SectionEnd
 
 Section "开机自动启动" SecAutostart
-  WriteRegStr HKCU "${RUN_KEY}" "WinVRs" '"$INSTDIR\${APP_EXE}"'
+  WriteRegStr HKCU "${RUN_KEY}" "ClipFlow" '"$INSTDIR\${APP_EXE}"'
 SectionEnd
 
 Section "彻底替代系统原版 Win+V（推荐）" SecReplaceWinV
@@ -81,11 +89,11 @@ Section "彻底替代系统原版 Win+V（推荐）" SecReplaceWinV
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "安装 WinV-RS 原生 Windows 11 剪贴板程序与卸载器。"
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "在开始菜单中创建 WinV-RS 与卸载快捷方式。"
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "在桌面创建 WinV-RS 快捷方式。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "安装 ClipFlow 原生 Windows 11 剪贴板程序与卸载器。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "在开始菜单中创建 ClipFlow 与卸载快捷方式。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "在桌面创建 ClipFlow 快捷方式。"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} "登录 Windows 时自动在后台启动并接管 Win+V。"
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecReplaceWinV} "禁用 Windows 自带 Win+V 剪贴板热键，让 WinV-RS 在管理员窗口下也能 100% 稳定接管。"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecReplaceWinV} "禁用 Windows 自带 Win+V 剪贴板热键，让 ClipFlow 在管理员窗口下也能 100% 稳定接管。"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
@@ -106,6 +114,6 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
 
-  DeleteRegValue HKCU "${RUN_KEY}" "WinVRs"
+  DeleteRegValue HKCU "${RUN_KEY}" "ClipFlow"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd
